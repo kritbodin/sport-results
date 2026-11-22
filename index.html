@@ -248,7 +248,7 @@ async function boot(){
       idToken = liff.getIDToken();
     }
     const d = await api('me');
-    S.today = d.today; S.demo = d.demo; S.dashDate = d.today; S.checkin = d.checkin;
+    S.today = d.today; S.demo = d.demo; S.dashDate = d.today; S.checkin = d.checkin; S.testDates = d.testDates || []; S.onDuty = d.onDuty;
     route();
   }catch(e){
     $('#app').innerHTML = `<div class="card"><h2>เปิดระบบไม่สำเร็จ</h2><div class="err">${esc(e.message)}</div><p class="small muted">ลองปิดแล้วเปิดลิงก์ใหม่จากกลุ่ม LINE ถ้ายังไม่ได้ ใช้แผนสำรอง: ส่งรูปฟอร์มเข้ากลุ่ม LINE พร้อม #ชนิดกีฬา คู่ที่ รหัสเวร</p></div>`;
@@ -282,7 +282,7 @@ function route(){
     viewer: [['dash','ภาพรวม'],['attend','การมาทำงาน'],['help','❓ วิธีใช้']],
   }[R()] || [['help','❓ วิธีใช้']];
   const want = qs.get('tab');
-  const first = R()==='field' ? (S.checkin?'submit':'checkin') : R()==='center' ? (S.checkin?'queue':'checkin') : tabs[0][0];
+  const first = R()==='field' ? (S.checkin || S.onDuty===false ?'submit':'checkin') : R()==='center' ? (S.checkin?'queue':'checkin') : tabs[0][0];
   if (!S.tab || !tabs.some(t=>t[0]===S.tab)) S.tab = tabs.some(t=>t[0]===want) ? want : first;
   $('#tabs').innerHTML = tabs.map(([k,l])=>`<button data-k="${k}" class="${k===S.tab?'on':''}">${l}${k==='queue'?'<span class="badge" id="qBadge" hidden></span>':''}${k==='mine'?'<span class="badge" id="mBadge" hidden></span>':''}</button>`).join('');
   $('#tabs').onclick = e => { const b=e.target.closest('button'); if(b){ S.tab=b.dataset.k; route(); } };
@@ -296,7 +296,7 @@ async function setAct(act){
   S.act = act; store('actAs', act || undefined);
   S.myDay = null; S.myDayAt = 0; S.mine = null; S.queue = null; S.sel = null; S.draft = null; store('draft');
   S.tab = act ? null : 'admin';
-  try{ const d = await api('me'); S.checkin = d.checkin; S.demo = d.demo; }catch(e){ toast(e.message); }
+  try{ const d = await api('me'); S.checkin = d.checkin; S.demo = d.demo; S.onDuty = d.onDuty; }catch(e){ toast(e.message); }
   route(); window.scrollTo(0,0);
 }
 
@@ -341,21 +341,39 @@ function viewPending(){
 }
 
 /* ---------- submit (field) ---------- */
-function newDraft(){ return {clientKey:uuid(), sport:'', matchNo:'', photos:[]}; }
+// day = วันที่เริ่มร่าง · date = วันที่ของผล (ว่าง = วันนี้, มีค่า = ส่งย้อนหลังของวันนั้น)
+function newDraft(){ return {clientKey:uuid(), sport:'', matchNo:'', photos:[], day:S.today, date:''}; }
+const shortTh = d => thDate(d).replace(/ \d{4}$/, '');
+// ช่องเลือกวันของภาพรวม/คิว: วันแข่ง + วันทดสอบ (ย้อนดูข้อมูลช่วงทดลองได้) + วันนี้
+function dayOptions(sel){
+  const t = S.testDates || [];
+  return [...new Set([...t, ...DAYS, S.today])].sort().map(d=>`<option value="${d}" ${d===sel?'selected':''}>${thDate(d)}${t.includes(d)?' (ทดสอบ)':''}</option>`).join('');
+}
 // แสดงข้อมูลเดิมทันที (ถ้ามี) แล้วค่อยดึงใหม่เบื้องหลัง · วาดใหม่เฉพาะเมื่อข้อมูลเปลี่ยน
-async function loadMyDay(onChange){
+async function loadMyDay(onChange, date){
   const before = JSON.stringify(S.myDay);
-  try{ S.myDay = await api('myDay'); S.myDayAt = Date.now(); if (S.me.role!=='admin' || S.act) S.checkin = S.myDay.checkin; }
+  try{ S.myDay = await api('myDay', date ? {date} : {}); S.myDayAt = Date.now(); S.myDayFor = date || '';
+    if (S.me.role!=='admin' || S.act) S.checkin = S.myDay.checkin; }
   catch(e){ if (!S.myDay) throw e; toast(e.message); return; }
   if (JSON.stringify(S.myDay) !== before) onChange();
 }
 async function viewSubmit(){
   if (!S.draft) S.draft = load('draft') || newDraft();
+  const dr = S.draft;
+  // ร่างที่ทำไว้วันก่อน (ถ่ายรูป/เลือกกีฬาแล้วแต่ยังไม่ได้ส่ง) → ไม่ลบ ส่งเป็นผลย้อนหลังของวันนั้นให้อัตโนมัติ
+  if (dr.day && dr.day < S.today && !dr.date && (dr.sport || dr.photos.length)){ dr.date = dr.day; saveDraft(); }
+  const want = dr.date || '';
   const tab = S.tab;
-  if (S.myDay) renderSubmit(); else $('#app').innerHTML = `<div class="center-msg"><div class="spin"></div>กำลังโหลดชนิดกีฬาวันนี้…</div>`;
-  if (S.myDay && Date.now() - (S.myDayAt||0) < 60000) return;
-  try{ await loadMyDay(() => { if (S.tab===tab && !S.sending) renderSubmit(); }); }
+  const fresh = S.myDay && S.myDayFor === want;
+  if (fresh) renderSubmit(); else $('#app').innerHTML = `<div class="center-msg"><div class="spin"></div>กำลังโหลดชนิดกีฬา${want?'วันที่ '+thDate(want):'วันนี้'}…</div>`;
+  if (fresh && Date.now() - (S.myDayAt||0) < 60000) return;
+  try{ await loadMyDay(() => { if (S.tab===tab && !S.sending && (S.draft.date||'')===want) renderSubmit(); }, want); if (!fresh && S.tab===tab) renderSubmit(); }
   catch(e){ $('#app').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+// เปลี่ยนวันของผล (ส่งย้อนหลัง / กลับมาวันนี้): เก็บรูปไว้ ล้างกีฬาและคู่ที่
+function setResultDate(date){
+  const dr = S.draft; dr.date = date || ''; dr.sport = ''; dr.matchNo = ''; saveDraft();
+  S.myDay = null; viewSubmit();
 }
 function stepHead(n, title, sub){ return `<div class="stephead"><span class="stepno">${n}</span><div><h2 style="margin:0">${title}</h2>${sub?`<div class="small muted">${sub}</div>`:''}</div></div>`; }
 function renderSubmit(showOther){
@@ -366,10 +384,14 @@ function renderSubmit(showOther){
   const ms = dr.sport ? (d.matches[dr.sport]||[]) : [];
   const sd = [...d.sports, ...d.otherSports].find(s=>s.sport===dr.sport);
   $('#app').innerHTML = `
-  ${R()==='field' && !S.checkin ? `<div class="card warnbox"><b>ยังไม่ได้เช็กอิน</b> ทำขั้นที่ ① ก่อน เพื่อให้ศูนย์รู้ว่าคุณอยู่สนามไหน <button class="btn sm" onclick="go('checkin')" style="margin-left:6px">ไปเช็กอิน</button></div>` : ''}
+  ${dr.date ? `<div class="card warnbox"><b>📅 กำลังส่งผลย้อนหลังของวันที่ ${thDate(dr.date)}</b>
+      <div class="small" style="margin:4px 0 8px">ใช้เมื่อฟอร์มของวันนั้นยังไม่ได้ส่ง ผลจะไปอยู่ในวันที่ ${shortTh(dr.date)} (ติดป้าย "ส่งย้อนหลัง")</div>
+      ${!d.sports.length && !d.otherSports.length ? `<div class="err" style="margin-bottom:8px">วันที่ ${shortTh(dr.date)} ไม่มีการแข่งในระบบแล้ว</div>` : ''}
+      <div class="row"><button class="btn sm" id="lateOff">กลับไปส่งผลของวันนี้</button>${!d.sports.length && !d.otherSports.length ? '<button class="btn sm danger" id="dropDraft">ล้างร่างนี้</button>' : ''}</div></div>` : ''}
+  ${R()==='field' && !S.checkin && !dr.date ? `<div class="card warnbox"><b>ยังไม่ได้เช็กอิน</b> ทำขั้นที่ ① ก่อน เพื่อให้ศูนย์รู้ว่าคุณอยู่สนามไหน <button class="btn sm" onclick="go('checkin')" style="margin-left:6px">ไปเช็กอิน</button></div>` : ''}
   <div class="card">
-    ${stepHead('②', 'ส่งผลการแข่งขัน', 'ทำทุกครั้งที่จบ 1 คู่ และกรรมการเซ็นฟอร์มแล้ว')}
-    ${d.onDuty ? '' : `<div class="hint">วันนี้คุณไม่มีชื่อในตารางเวรภาคสนาม หากมาช่วยงาน เลือกชนิดกีฬาจาก "กีฬาอื่นวันนี้" ได้</div>`}
+    ${stepHead('②', dr.date ? 'ส่งผลย้อนหลัง · '+shortTh(dr.date) : 'ส่งผลการแข่งขัน', 'ทำทุกครั้งที่จบ 1 คู่ และกรรมการเซ็นฟอร์มแล้ว')}
+    ${d.onDuty || dr.date ? '' : `<div class="hint">วันนี้คุณไม่มีชื่อในตารางเวรภาคสนาม หากมาช่วยงาน เลือกชนิดกีฬาจาก "กีฬาอื่นวันนี้" ได้</div>`}
     <label class="f">2.1 เลือกชนิดกีฬา</label>
     <div class="pills" id="sports">${d.sports.map(sportBtn).join('') || '<span class="muted small">ไม่มีกีฬาของกลุ่มคุณวันนี้</span>'}</div>
     ${d.otherSports.length ? (showO ? `<h3>กีฬาอื่นวันนี้</h3><div class="pills" id="sports2">${d.otherSports.map(sportBtn).join('')}</div>` : `<button class="btn sm" id="moreSp" style="margin-top:8px">+ กีฬาอื่นวันนี้</button>`) : ''}
@@ -394,9 +416,11 @@ function renderSubmit(showOther){
     <label class="f">2.4 กดส่ง</label>
     <button class="btn pri block" id="send" ${dr.sport && dr.matchNo && dr.photos.length ? '' : 'disabled'}>ส่งผลไปศูนย์ประมวลผล</button>
     <div class="small muted" id="sendHint" style="margin-top:6px">${!dr.sport?'ยังไม่ได้เลือกชนิดกีฬา':!dr.matchNo?'ยังไม่ได้เลือกคู่ที่':!dr.photos.length?'ยังไม่มีรูปฟอร์ม':'พร้อมส่ง · ใช้เวลาประมาณ 5–15 วินาที อย่าปิดหน้านี้'}</div>
+    ${!dr.date && (d.pastDays||[]).length ? `<details style="margin-top:14px"><summary class="small muted">ลืมส่ง / ฟอร์มของวันก่อน? ส่งผลย้อนหลัง</summary>
+      <div class="row" style="margin-top:8px"><select id="lateDay" style="flex:1"><option value="">— เลือกวันที่แข่ง —</option>${d.pastDays.slice().reverse().map(x=>`<option value="${x}">${thDate(x)}${(S.testDates||[]).includes(x)?' (ทดสอบ)':''}</option>`).join('')}</select></div></details>` : ''}
   </div>
-  ${sd ? `<div class="card"><div class="hrow"><div><b>${esc(sd.sport)}</b><div class="small muted">${sd.closed?'ปิดการแข่งขันวันนี้แล้ว':'จบการแข่งขันชนิดนี้ทั้งวันแล้ว? แจ้งศูนย์ว่ามีทั้งหมดกี่คู่'}</div></div>
-     <button class="btn sm" id="closeSp">${sd.closed?'เปิดใหม่':'ปิดวันนี้'}</button></div></div>` : ''}`;
+  ${sd ? `<div class="card"><div class="hrow"><div><b>${esc(sd.sport)}</b><div class="small muted">${sd.closed?'ปิดการแข่งขัน'+(dr.date?'วันที่ '+shortTh(dr.date):'วันนี้')+'แล้ว':'จบการแข่งขันชนิดนี้ทั้งวันแล้ว? แจ้งศูนย์ว่ามีทั้งหมดกี่คู่'}</div></div>
+     <button class="btn sm" id="closeSp">${sd.closed?'เปิดใหม่':(dr.date?'ปิดวันที่ '+shortTh(dr.date):'ปิดวันนี้')}</button></div></div>` : ''}`;
 
   const pick = e => { const b=e.target.closest('[data-sport]'); if(!b) return; dr.sport=b.dataset.sport; dr.matchNo=''; saveDraft(); renderSubmit(); };
   $('#sports').onclick = pick; if ($('#sports2')) $('#sports2').onclick = pick;
@@ -409,6 +433,9 @@ function renderSubmit(showOther){
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { dr.photos.splice(+b.dataset.rm,1); saveDraft(); renderSubmit(); });
   $('#send').onclick = () => doSubmit(false);
   if ($('#closeSp')) $('#closeSp').onclick = () => closeSport(sd);
+  if ($('#lateDay')) $('#lateDay').onchange = e => { if (e.target.value) setResultDate(e.target.value); };
+  if ($('#lateOff')) $('#lateOff').onclick = () => setResultDate('');
+  if ($('#dropDraft')) $('#dropDraft').onclick = () => { S.draft = newDraft(); store('draft'); S.myDay = null; viewSubmit(); };
 }
 function saveDraft(){ store('draft', S.draft); }
 
@@ -429,14 +456,14 @@ async function doSubmit(force){
   $('#sErr').innerHTML='';
   S.sending = true;
   try{
-    const r = await api('submit', {clientKey:dr.clientKey, sport:dr.sport, matchNo:dr.matchNo, photos:dr.photos, forceDuplicate:force}, {retries:3});
+    const r = await api('submit', {clientKey:dr.clientKey, date:dr.date||undefined, sport:dr.sport, matchNo:dr.matchNo, photos:dr.photos, forceDuplicate:force}, {retries:3});
     const s = r.submission;
     S.draft = newDraft(); store('draft'); S.myDayAt = 0; S.mine = null;
     $('#app').innerHTML = `<div class="card" style="text-align:center">
       <div style="font-size:40px">✅</div><h2>ส่งผลเรียบร้อย</h2>
       <div class="muted">เลขรับเรื่อง</div><div class="bigid">${esc(s.id)}</div>
       <div class="hint" style="text-align:left">เขียนเลข <b>${esc(s.id)}</b> ที่มุมขวาบนของฟอร์มกระดาษ แล้วเก็บต้นฉบับส่งศูนย์ตอนเลิกงาน</div>
-      <dl class="kv" style="text-align:left"><dt>ชนิดกีฬา</dt><dd>${esc(s.sport)}</dd><dt>คู่ที่</dt><dd>${esc(s.matchNo)}</dd><dt>เวลา</dt><dd>${hm(s.submittedAt)} น.</dd>${s.duplicateOf?`<dt>หมายเหตุ</dt><dd>ส่งซ้ำกับ ${esc(s.duplicateOf)}</dd>`:''}</dl>
+      <dl class="kv" style="text-align:left">${s.late?`<dt>วันที่แข่ง</dt><dd><b>${thDate(s.date)}</b> (ส่งย้อนหลัง)</dd>`:''}<dt>ชนิดกีฬา</dt><dd>${esc(s.sport)}</dd><dt>คู่ที่</dt><dd>${esc(s.matchNo)}</dd><dt>เวลา</dt><dd>${hm(s.submittedAt)} น.</dd>${s.duplicateOf?`<dt>หมายเหตุ</dt><dd>ส่งซ้ำกับ ${esc(s.duplicateOf)}</dd>`:''}</dl>
       <div class="row"><button class="btn pri" id="again">② ส่งผลคู่ถัดไป</button><button class="btn" onclick="go('mine')">③ ดูสถานะ</button></div></div>`;
     $('#again').onclick = viewSubmit;
     S.sending = false;
@@ -457,11 +484,11 @@ async function doSubmit(force){
 async function closeSport(sd){
   if (sd.closed){
     if (!await confirmDlg('เปิดชนิดกีฬานี้ใหม่?', esc(sd.sport), 'เปิดใหม่')) return;
-    await api('closeSport', {sport:sd.sport, reopen:true}).catch(e=>toast(e.message));
+    await api('closeSport', {sport:sd.sport, date:S.draft.date||undefined, reopen:true}).catch(e=>toast(e.message));
   } else {
     const n = await promptDlg(`ปิด ${esc(sd.sport)} วันนี้`, 'วันนี้แข่งทั้งหมดกี่คู่ (นับตามฟอร์มที่มีกรรมการเซ็น)', 'number');
     if (n===null) return;
-    await api('closeSport', {sport:sd.sport, expectedMatches:Number(n)}).then(()=>toast('แจ้งศูนย์แล้ว')).catch(e=>toast(e.message));
+    await api('closeSport', {sport:sd.sport, date:S.draft.date||undefined, expectedMatches:Number(n)}).then(()=>toast('แจ้งศูนย์แล้ว')).catch(e=>toast(e.message));
   }
   S.myDayAt = 0; viewSubmit();
 }
@@ -469,8 +496,19 @@ async function closeSport(sd){
 /* ---------- check-in ---------- */
 async function viewCheckin(){
   const isCenter = R()==='center';
+  if (S.myDayFor) S.myDay = null; // ข้อมูลที่โหลดไว้เป็นของวันย้อนหลัง → ใช้ของวันนี้
   const render = () => {
     const ci = S.checkin;
+    // ไม่มีเวรวันนี้ (และยังไม่ได้เช็กอิน): เช็กอินไม่ได้ แต่ส่งผลได้ · ผู้ดูแลระบุคนแทนแล้วกดตรวจสอบอีกครั้ง
+    if (S.onDuty === false && !ci){
+      $('#app').innerHTML = `<div class="card">${stepHead('①', isCenter?'เข้าศูนย์':'เช็กอินที่สนาม')}
+        <div class="warnbox card" style="margin:0"><b>วันนี้คุณไม่มีเวร</b><div class="small" style="margin-top:4px">ถ้ามาช่วยงานหรือมาแทนเพื่อน ให้แจ้งผู้ดูแลระบุในระบบก่อน แล้วกด "ตรวจสอบอีกครั้ง"${isCenter?'':' · ระหว่างนี้ส่งผลได้ตามปกติ'}</div></div>
+        <div class="row" style="margin-top:12px"><button class="btn" id="dutyRe">ตรวจสอบอีกครั้ง</button>${isCenter?'':`<button class="btn pri" onclick="go('submit')">② ส่งผล →</button>`}</div></div>`;
+      $('#dutyRe').onclick = async () => {
+        try{ const d = await api('me', {}, {busy:'กำลังตรวจสอบเวร…'}); S.onDuty = d.onDuty; S.checkin = d.checkin; }catch(e){ toast(e.message); }
+        if (S.onDuty){ S.myDay = null; S.myDayAt = 0; toast('พบเวรของคุณแล้ว ✓'); route(); } else { toast('ยังไม่มีเวรวันนี้'); render(); } };
+      return;
+    }
     const d = S.myDay;
     const all = d ? [...d.sports, ...d.otherSports] : [];
     $('#app').innerHTML = `<div class="card">
@@ -497,7 +535,7 @@ async function viewCheckin(){
   };
   const pill = s => `<button class="pill ${S.checkin&&S.checkin.sport===s.sport?'on':''}" data-s="${esc(s.sport)}" data-v="${esc(s.venue)}">${esc(s.sport)}<small>${esc(s.venue||'')}</small></button>`;
   render();
-  if (!isCenter && !(S.myDay && Date.now() - (S.myDayAt||0) < 60000)) loadMyDay(() => { if (S.tab==='checkin') render(); }).catch(e => { if (S.tab==='checkin') $('#app').innerHTML = `<div class="err">${esc(e.message)}</div>`; });
+  if (!isCenter && !(S.myDay && !S.myDayFor && Date.now() - (S.myDayAt||0) < 60000)) loadMyDay(() => { if (S.tab==='checkin') render(); }).catch(e => { if (S.tab==='checkin') $('#app').innerHTML = `<div class="err">${esc(e.message)}</div>`; });
 }
 
 /* ---------- mine ---------- */
@@ -509,7 +547,7 @@ async function viewMine(){
       <div class="small muted" style="margin-bottom:8px">${ST.SUBMITTED} → ${ST.CLAIMED} → ${ST.ENTERED} (หรือ ${ST.RETURNED} = ต้องส่งใหม่)</div>
       ${ret?`<div class="err" style="margin-bottom:8px">มี ${ret} รายการถูกตีกลับ ถ่ายรูปใหม่แล้วกดส่งด้านล่าง</div>`:''}
       ${list.length ? `<div class="list">${list.map(s=>`<div class="item"><div class="grow">
-        <div class="t">${esc(s.id)} · ${esc(s.sport)} คู่ที่ ${esc(s.matchNo)}</div>
+        <div class="t">${esc(s.id)} · ${esc(s.sport)} คู่ที่ ${esc(s.matchNo)}${s.date!==S.today?` <span class="tag">ของ ${shortTh(s.date)}</span>`:''}${s.late?' <span class="tag">ส่งย้อนหลัง</span>':''}</div>
         <div class="m">ส่ง ${hm(s.submittedAt)} น.${s.claimName?' · รับโดย '+esc(s.claimName):''}${s.enteredAt?' · ป้อน '+hm(s.enteredAt)+' น.':''}</div>
         ${s.status==='RETURNED'?`<div class="err" style="margin-top:6px">ตีกลับโดย ${esc(s.returnedBy)}: ${esc(s.returnReason)}</div>
           <label class="btn sm pri" style="margin-top:6px" for="rs-${esc(s.id)}">📷 ถ่ายรูปใหม่แล้วส่ง</label><input type="file" accept="image/*" capture="environment" hidden id="rs-${esc(s.id)}" data-id="${esc(s.id)}">`:''}
@@ -543,7 +581,7 @@ let qFilter = 'SUBMITTED';
 async function viewQueue(){
   $('#app').innerHTML = `<div class="toolbar">
       <div class="pills" id="qf"></div><span class="grow"></span>
-      <select id="qDate">${DAYS.concat(DAYS.includes(S.today)?[]:[S.today]).map(d=>`<option value="${d}" ${d===(S.qDate||S.today)?'selected':''}>${thDate(d)}</option>`).join('')}</select>
+      <select id="qDate">${dayOptions(S.qDate||S.today)}</select>
       <button class="btn sm" id="qR">รีเฟรช</button></div>
     <div class="steps small"><span><b>①</b> เลือกรายการ "รอรับ" แล้วกด <b>รับรายการนี้</b></span><span><b>②</b> ดูรูป แล้วป้อนผลในระบบ กกท.</span><span><b>③</b> กด <b>ป้อน กกท. แล้ว</b></span></div>
     <div class="split"><div class="card" style="padding:0"><div class="list" id="qList"><div class="center-msg"><div class="spin"></div>กำลังโหลดคิว…</div></div></div><div id="qDet" class="sticky"></div></div>`;
@@ -571,7 +609,7 @@ function renderQueue(){
   $('#qf').onclick = e => { const b=e.target.closest('[data-f]'); if(b){ qFilter=b.dataset.f; renderQueue(); } };
   const shown = items.filter(s => qFilter==='ALL' || (qFilter==='MINE' ? (s.status==='CLAIMED'&&s.claimCode===me) : s.status===qFilter));
   $('#qList').innerHTML = shown.length ? shown.map(s=>`<div class="item ${S.sel===s.id?'sel':''}" data-id="${esc(s.id)}"><div class="grow">
-      <div class="t">${esc(s.id)} · ${esc(s.sport)} คู่ที่ ${esc(s.matchNo)} ${s.duplicateOf?'<span class="tag red">ซ้ำกับ '+esc(s.duplicateOf)+'</span>':''}${s.resubmitCount?'<span class="tag">ส่งใหม่</span>':''}${s.isTest?'<span class="tag">ทดสอบ</span>':''}</div>
+      <div class="t">${esc(s.id)} · ${esc(s.sport)} คู่ที่ ${esc(s.matchNo)} ${s.duplicateOf?'<span class="tag red">ซ้ำกับ '+esc(s.duplicateOf)+'</span>':''}${s.resubmitCount?'<span class="tag">ส่งใหม่</span>':''}${s.isTest?'<span class="tag">ทดสอบ</span>':''}${s.date!==q.date?`<span class="tag" style="background:var(--warn-weak);border-color:var(--warn)">ของ ${shortTh(s.date)}</span>`:s.late?'<span class="tag">ส่งย้อนหลัง</span>':''}</div>
       <div class="m">${esc(s.fieldName)} · ${hm(s.submittedAt)} น.${s.claimName?' · '+esc(s.claimName):''}</div></div>
       <span class="status st-${s.status}">${ST[s.status]}</span></div>`).join('') : `<div class="center-msg">ไม่มีรายการ</div>`;
   $('#qList').onclick = e => { const it=e.target.closest('[data-id]'); if(it){ S.sel=it.dataset.id; refreshQueueSel();
@@ -606,7 +644,7 @@ function refreshQueueSel(){
     ${(()=>{ const cur = s.status==='SUBMITTED'?0 : s.status==='CLAIMED'?(mineClaim?1:-1) : s.status==='ENTERED'?3 : -1;
       if (cur<0) return s.status==='CLAIMED'?`<div class="small muted" style="margin-top:6px">${esc(s.claimName)} รับรายการนี้ไปแล้ว</div>`:'';
       return `<div class="steps small" style="margin:8px 0 0">${['รับรายการ','ดูรูป ป้อน กกท.','กด "ป้อน กกท. แล้ว"'].map((t,i)=>`<span class="${i<cur?'done':i===cur?'on':''}">${i<cur?'✓':'①②③'[i]} ${t}</span>`).join('')}</div>`; })()}
-    <dl class="kv"><dt>ผู้ส่ง</dt><dd>${esc(s.fieldName)} · ${hm(s.submittedAt)} น.</dd><dt>สนาม</dt><dd>${esc(s.venue||'-')}</dd>
+    <dl class="kv"><dt>ผู้ส่ง</dt><dd>${esc(s.fieldName)} · ${hm(s.submittedAt)} น.</dd>${s.date!==S.queue.date||s.late?`<dt>วันที่แข่ง</dt><dd><b>${thDate(s.date)}</b>${s.late?' · ส่งย้อนหลัง':''}</dd>`:''}<dt>สนาม</dt><dd>${esc(s.venue||'-')}</dd>
       ${s.claimName?`<dt>ผู้รับ</dt><dd>${esc(s.claimName)} · ${hm(s.claimedAt)} น.</dd>`:''}
       ${s.enteredName?`<dt>ป้อน กกท.</dt><dd>${esc(s.enteredName)} · ${hm(s.enteredAt)} น.</dd>`:''}
       ${s.verifiedBy?`<dt>ตรวจทาน</dt><dd>${esc(s.verifiedBy)} · ${hm(s.verifiedAt)} น.</dd>`:''}
@@ -668,7 +706,7 @@ function beep(){ try{ const c=new (window.AudioContext||window.webkitAudioContex
 
 /* ---------- dashboard ---------- */
 async function viewDash(){
-  $('#app').innerHTML = `<div class="toolbar"><select id="dDate">${DAYS.concat(DAYS.includes(S.today)?[]:[S.today]).map(d=>`<option value="${d}" ${d===S.dashDate?'selected':''}>${thDate(d)}</option>`).join('')}</select>
+  $('#app').innerHTML = `<div class="toolbar"><select id="dDate">${dayOptions(S.dashDate)}</select>
     <button class="btn sm" id="dR">รีเฟรช</button><span class="small muted" id="dAt"></span></div><div id="dBody"><div class="center-msg"><div class="spin"></div></div></div>`;
   $('#dDate').onchange = e => { S.dashDate = e.target.value; refreshDash(); };
   $('#dR').onclick = refreshDash;
@@ -916,7 +954,8 @@ const HELP = {
     <h3>ปัญหาที่พบบ่อย</h3>
     <div class="q">กดส่งแล้วหมุนนาน หรือขึ้น "เชื่อมต่อไม่ได้"</div><div>รูปและข้อมูลยังอยู่ในเครื่อง กด "ส่งอีกครั้ง" ได้เลย ระบบไม่บันทึกซ้ำ ถ้าส่งไม่ได้ 3 ครั้ง หรือรอเกิน 2 นาที → ใช้ <b>แผนสำรอง</b></div>
     <div class="q">ขึ้น "คู่นี้มีคนส่งแล้ว"</div><div>ตรวจเลขคู่บนฟอร์มอีกครั้ง ถ้าเลือกผิดให้กด "กลับไปแก้" ถ้าถูกแน่นอนกด "ส่งซ้ำ" ศูนย์จะตรวจให้</div>
-    <div class="q">มาเวรไม่ได้ / มาแทนคนอื่น</div><div>แจ้งผู้ดูแลล่วงหน้าว่าใครมาแทน ผู้ดูแลจะระบุในระบบ วันนั้นคนแทนเปิดแอปจะเห็นหน้าจอของตำแหน่งนั้นเอง (หัวจอขึ้น "วันนี้มาแทน …")</div>
+    <div class="q">ลืมส่ง / ฟอร์มของวันก่อนยังไม่ได้ส่ง</div><div>หน้า ② เลื่อนลงล่างสุด กด "ลืมส่ง / ฟอร์มของวันก่อน? ส่งผลย้อนหลัง" → เลือกวันที่แข่ง → ส่งตามปกติ ผลจะไปอยู่ในวันนั้น · ถ้าถ่ายรูปค้างไว้แต่ยังไม่ได้ส่ง ระบบจะเปลี่ยนเป็นส่งย้อนหลังของวันนั้นให้เอง</div>
+    <div class="q">มาเวรไม่ได้ / มาแทนคนอื่น</div><div>แจ้งผู้ดูแลล่วงหน้าว่าใครมาแทน ผู้ดูแลจะระบุในระบบ วันนั้นคนแทนเปิดแอปจะเห็นหน้าจอของตำแหน่งนั้นเอง (หัวจอขึ้น "วันนี้มาแทน …") · เช็กอินได้เฉพาะคนที่มีเวรหรือถูกระบุให้มาแทน ส่วนการส่งผลทำได้ทุกคน</div>
     <div class="q">เลขคู่ ช1 / ญ1 คืออะไร</div><div>วอลเลย์บอล และบาสเกตบอล 3x3 นับคู่แยกชาย/หญิง ให้เลือกหรือพิมพ์ <b>ช</b> (ชาย) หรือ <b>ญ</b> (หญิง) นำหน้าเลข เช่น ช3, ญ1 ตามฟอร์ม · กีฬาอื่นใช้เลขอย่างเดียว</div>
     <div class="q">ไม่เห็นกีฬาที่ต้องการ</div><div>กด "+ กีฬาอื่นวันนี้" ใต้รายการกีฬา</div>
     <div class="q">ส่งผิดคู่ / ผิดกีฬา</div><div>แจ้งศูนย์ให้กด "ตีกลับ" แล้วส่งใหม่ให้ถูก</div>`],
@@ -930,7 +969,8 @@ const HELP = {
     <ul><li><b>ตีกลับ</b>: รูปไม่ชัด / ไม่มีลายเซ็น / คู่ไม่ตรง → กด "ตีกลับ" เลือกเหตุผล ภาคสนามจะถ่ายส่งใหม่</li>
       <li><b>คืนคิว</b>: รับไว้แล้วทำต่อไม่ได้ → กด "คืนคิว" ให้คนอื่นรับ</li>
       <li>ป้ายแดง <b>"ซ้ำกับ xx-xxx"</b>: มีคนส่งคู่เดียวกันแล้ว เทียบรูปกับรายการเดิม ถ้าซ้ำจริงให้ตีกลับว่า "ส่งซ้ำ"</li>
-      <li>แถบ <b>"ของฉัน"</b> = รายการที่รับไว้แต่ยังไม่กดป้อนแล้ว ต้องเป็น 0 ก่อนเลิกงาน</li></ul>
+      <li>แถบ <b>"ของฉัน"</b> = รายการที่รับไว้แต่ยังไม่กดป้อนแล้ว ต้องเป็น 0 ก่อนเลิกงาน</li>
+      <li>ป้ายเหลือง <b>"ของ 4 ธ.ค."</b> = ผลของวันก่อนที่เพิ่งส่งย้อนหลัง ขึ้นในคิววันนี้ให้เอง ป้อน กกท. ตามวันที่แข่งจริง</li></ul>
     <h3>จบงานวันนี้</h3><ol><li>ป้อนหรือคืนคิวรายการที่รับไว้ให้หมด</li><li>รับฟอร์มกระดาษจากภาคสนาม ตรวจว่ามีเลขรับเรื่องครบ</li><li>หน้า ① กด "เลิกงาน"</li></ol>`],
   viewer: ['เจ้าหน้าที่', `
     <h3>ขอสิทธิ์ (ครั้งเดียว)</h3><ol><li>เปิดลิงก์ระบบในแอป LINE</li><li>การ์ด "สำหรับเจ้าหน้าที่ / ผู้ควบคุมงาน" → พิมพ์ชื่อ-ตำแหน่ง → "ขอสิทธิ์ดูภาพรวม"</li><li>รอผู้ดูแลอนุมัติ แล้วกด "ตรวจสอบอีกครั้ง"</li></ol>
