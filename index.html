@@ -244,12 +244,20 @@ async function apiCall(action, body, opts, msg){
   const tries = opts.retries ?? 2;
   for (let i=0;i<=tries;i++){
     try{
-      const r = await fetch(API, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(payload), redirect:'follow'});
-      const j = await r.json();
+      // จำกัดเวลารอต่อครั้ง: เครือข่ายมือถือ/LINE บางครั้งค้างไม่ตอบเลย → ยกเลิกแล้วลองใหม่ ไม่หมุนค้างตลอดไป
+      const ctl = window.AbortController ? new AbortController() : null;
+      const limit = opts.timeout || (action==='submit' || action==='resubmit' ? 90000 : 30000);
+      const tm = ctl && setTimeout(()=>ctl.abort(), limit);
+      let j;
+      try{
+        const r = await fetch(API, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(payload), redirect:'follow', signal: ctl ? ctl.signal : undefined});
+        j = await r.json();
+      } finally { if (tm) clearTimeout(tm); }
       if (j.me) S.me = j.me;
       if (!j.ok){ const e = new Error(j.message || j.error); e.code = j.error; throw e; }
       return j.data;
     }catch(e){
+      if (typeof e.code !== 'string') e = new Error(e.name==='AbortError' ? 'หมดเวลารอ' : e.message); // error เครือข่าย/หมดเวลา (code เป็นตัวเลข) → ลองใหม่
       lastErr = e;
       if (e.code === 'TOKEN_INVALID' && !DEV && window.liff){ toast('กำลังยืนยันตัวตน LINE ใหม่…'); try{ liff.logout(); }catch(_){} liff.login({redirectUri: location.href}); throw e; }
       if (e.code && e.code !== 'BUSY') throw e;   // server ตอบกลับมาแล้ว ไม่ต้องลองซ้ำ (ยกเว้นคิว lock เต็ม)
@@ -262,11 +270,22 @@ async function apiCall(action, body, opts, msg){
 }
 
 /* ---------- boot ---------- */
+// กันหน้าค้างที่ตัวหมุน: ถ้ามี error ที่ไม่ได้จัดการระหว่างโหลด → แสดงข้อความพร้อมปุ่มลองใหม่ แทนตัวหมุน
+function showStuck(err){
+  const m = err && (err.message || err.reason && err.reason.message || err.reason) || 'เกิดข้อผิดพลาด';
+  console.error(err);
+  const box = document.querySelector('#app .center-msg .spin') ? $('#app') : document.querySelector('#qList .spin, #dBody .spin, #aBody .spin') && document.querySelector('#qList .spin, #dBody .spin, #aBody .spin').closest('#qList, #dBody, #aBody');
+  if (box) box.innerHTML = `<div class="card"><div class="err">โหลดไม่สำเร็จ: ${esc(m)}</div><button class="btn pri block" style="margin-top:10px" onclick="location.reload()">ลองใหม่</button></div>`;
+  else toast('เกิดข้อผิดพลาด: ' + m, 4000);
+}
+window.addEventListener('unhandledrejection', e => showStuck(e.reason || e));
+window.addEventListener('error', e => showStuck(e.error || {message: e.message}));
 async function boot(){
   try{
     if (!DEV){
       await new Promise((ok,bad)=>{ const s=document.createElement('script'); s.src='https://static.line-scdn.net/liff/edge/2/sdk.js'; s.onload=ok; s.onerror=()=>bad(new Error('โหลด LINE SDK ไม่ได้')); document.head.appendChild(s); });
-      await liff.init({liffId: CONFIG.LIFF_ID});
+      await Promise.race([liff.init({liffId: CONFIG.LIFF_ID}),
+        new Promise((_,bad)=>setTimeout(()=>bad(new Error('เชื่อมต่อ LINE ไม่สำเร็จ (หมดเวลา) ลองปิดแล้วเปิดใหม่')), 20000))]);
       if (!liff.isLoggedIn()){ liff.login({redirectUri: location.href}); return; }
       idToken = liff.getIDToken();
     }
@@ -274,7 +293,7 @@ async function boot(){
     S.today = d.today; S.demo = d.demo; S.dashDate = d.today; S.checkin = d.checkin; S.testDates = d.testDates || []; S.onDuty = d.onDuty;
     route();
   }catch(e){
-    $('#app').innerHTML = `<div class="card"><h2>เปิดระบบไม่สำเร็จ</h2><div class="err">${esc(e.message)}</div><p class="small muted">ลองปิดแล้วเปิดลิงก์ใหม่จากกลุ่ม LINE ถ้ายังไม่ได้ ใช้แผนสำรอง: ส่งรูปฟอร์มเข้ากลุ่ม LINE พร้อม #ชนิดกีฬา คู่ที่ รหัสเวร</p></div>`;
+    $('#app').innerHTML = `<div class="card"><h2>เปิดระบบไม่สำเร็จ</h2><div class="err">${esc(e.message)}</div><button class="btn pri block" style="margin-top:10px" onclick="location.reload()">ลองใหม่</button><p class="small muted">ลองปิดแล้วเปิดลิงก์ใหม่จากกลุ่ม LINE ถ้ายังไม่ได้ ใช้แผนสำรอง: ส่งรูปฟอร์มเข้ากลุ่ม LINE พร้อม #ชนิดกีฬา คู่ที่ รหัสเวร</p></div>`;
   }
 }
 
