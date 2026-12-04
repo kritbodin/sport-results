@@ -58,6 +58,8 @@ input[type=text],input[type=number],input[type=tel],input[type=date],select,text
 .thumb{position:relative;width:96px;height:128px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
 .thumb img{width:100%;height:100%;object-fit:cover}
 .thumb button{position:absolute;top:4px;right:4px;border:0;border-radius:999px;width:26px;height:26px;background:rgba(0,0,0,.6);color:#fff;cursor:pointer}
+.thumb .trot{top:auto;bottom:4px;width:30px;height:30px;font-size:16px}
+.thumb img{cursor:zoom-in}
 .status{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:600;padding:2px 8px;border-radius:6px;white-space:nowrap}
 .st-SUBMITTED{background:var(--warn-weak);color:var(--warn-ink)}
 .st-CLAIMED{background:var(--accent-weak);color:var(--accent)}
@@ -136,7 +138,10 @@ a{color:var(--accent)}
 .tin{width:100%;padding:8px;border:1px solid var(--line2);border-radius:8px;text-align:center;font-weight:600;font-size:14px}
 .nin{width:100%;max-width:90px;padding:10px;border:1px solid var(--line2);border-radius:8px;text-align:center;font-size:18px;font-weight:600}
 .sctbl{width:100%}.sctbl td,.sctbl th{text-align:center;vertical-align:middle}.sctbl td:first-child{text-align:left;white-space:nowrap}
-.evrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:14px}.evrow select,.evrow input{width:auto;padding:8px}
+.evrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:14px}
+.evbtns{display:flex;flex-direction:column;gap:6px;margin-top:8px}.evbtns .btn{min-height:44px;width:100%}
+.evl{min-width:84px;line-height:1.2}.evrow{padding:6px 0;border-bottom:1px solid var(--line)}
+.stepper b.big{font-size:40px}.evrow select,.evrow input{width:auto;padding:8px}
 .actbar{margin:8px -16px 0;padding:8px 16px;background:var(--warn-weak);color:var(--warn-ink);font-size:13px;line-height:1.5}
 .actbar .btn{margin-left:6px;vertical-align:middle}
 .att td:first-child{width:52%}
@@ -176,16 +181,19 @@ const qs = new URLSearchParams(location.search);
 const API = qs.get('api') || CONFIG.API_URL;
 const DEV = qs.get('dev'); // ?dev=F07 ใช้ได้เฉพาะเมื่อ DEV_MODE=true ฝั่ง server
 const RETURN_REASONS = ['รูปไม่ชัด อ่านคะแนนไม่ได้', 'ไม่มีลายเซ็นกรรมการ/ผู้ตัดสิน', 'คู่ที่ไม่ตรงกับฟอร์ม', 'ถ่ายไม่ครบแผ่น', 'ส่งผิดชนิดกีฬา'];
-const ST = {SUBMITTED:'⏳ รอรับ', CLAIMED:'✍️ กำลังป้อน', ENTERED:'✅ ป้อน กกท. แล้ว', RETURNED:'↩️ ตีกลับ'};
+const ST = {SUBMITTED:'⏳ รอรับ', CLAIMED:'✍️ กำลังป้อน', ENTERED:'✅ ป้อน กกท. แล้ว', RETURNED:'↩️ ตีกลับ', FILED:'📁 เก็บแล้ว'};
 // ประเภทที่ส่ง: ชื่อ · คำอธิบายสั้น · ป้ายสี
 const KIND = {
   update: ['🔴 ระหว่างแข่ง', 'ป้อนคะแนน (ไม่ต้องถ่ายรูป) · ส่งได้หลายครั้งต่อคู่', 'background:#fde8e8;border-color:#e57373;color:#a32020'],
   result: ['🏁 ผลสุดท้าย', 'แข่งจบแล้ว กรรมการเซ็นฟอร์ม', 'background:var(--good-weak);border-color:var(--good);color:var(--good-ink)'],
+  roster: ['👥 รายชื่อนักกีฬา', 'ถึงสนามแล้ว ขอจากเทคนิคกีฬา · ถ่ายได้หลายรูป', 'background:#efe7fb;border-color:#8e6cc8;color:#5b3a99'],
   draw:   ['📋 ตารางแบ่งสาย', 'ตาราง/โปรแกรมแข่งที่เทคนิคกีฬาอัปเดต · ไม่ต้องระบุคู่', 'background:var(--accent-weak);border-color:var(--accent);color:var(--accent)'],
 };
 // ข้อความของศูนย์ตามประเภท
 Object.assign(KIND.update, {step:'ดูคะแนน อัปเดตผลใน กกท. (running)', btn:'อัปเดต กกท. แล้ว (running)', ent:'อัปเดตคะแนนระหว่างแข่งในระบบ กกท. สถานะ running', confirm:'อัปเดตผลระหว่างแข่งในระบบ กกท. (running) แล้ว?'});
 Object.assign(KIND.result, {step:'ดูรูป ป้อนผลใน กกท. (unofficial)', btn:'ป้อน กกท. แล้ว (unofficial)', ent:'ป้อนผลสุดท้าย → unofficial → เจ้าหน้าที่ตรวจ → official', confirm:'ป้อนผลสุดท้ายในระบบ กกท. แล้ว (สถานะ unofficial)?'});
+Object.assign(KIND.roster, {step:'ดูรูปรายชื่อ (ไม่ต้องรับ/ป้อน)', btn:'', ent:'รูปรายชื่อนักกีฬา เก็บไว้ใช้ตรวจชื่อ/เบอร์ผู้เล่นตอนป้อนผล', confirm:''});
+const MAXP = {result:3, roster:10}; // จำนวนรูปสูงสุดต่อการส่ง (ตรงกับ MAX_PHOTOS ใน Code.gs)
 Object.assign(KIND.draw, {step:'ดูรูป สร้างตารางแข่ง + ระบุทีมใน กกท.', btn:'สร้างตาราง/ระบุทีมใน กกท. แล้ว', ent:'สร้างตารางการแข่งขันและระบุทีมในระบบ กกท. เพื่อรอรับผล', confirm:'สร้างตารางการแข่งขันและระบุทีมในระบบ กกท. แล้ว?'});
 // รหัสชนิดกีฬาในระบบ กกท. (เลขคีย์ เช่น FB001 · เข้าระบบด้วย User_FB) จากโฟลเดอร์โปรแกรมแข่งแต่ละชนิดกีฬา
 const GK = {'กรีฑา':'AT','ฟุตบอล':'FB','ฟุตบอล 7 คน':'F7','วอลเลย์บอล':'VB','บาสเกตบอล':'BK','บาสเกตบอล 3X3':'B3','แบดมินตัน':'BD','เซปักตะกร้อ':'SP',
@@ -433,15 +441,15 @@ function renderSubmit(showOther){
   ${R()==='field' && !S.checkin && !dr.date ? `<div class="card warnbox"><b>ยังไม่ได้เช็กอิน</b> ทำขั้นที่ ① ก่อน เพื่อให้ศูนย์รู้ว่าคุณอยู่สนามไหน <button class="btn sm" onclick="go('checkin')" style="margin-left:6px">ไปเช็กอิน</button></div>` : ''}
   <div class="card">
     ${dr.resubmitId?`<div class="warnbox card" style="margin:0 0 10px"><b>✏️ แก้คะแนนรายการ ${esc(dr.resubmitId)} ที่ถูกตีกลับ</b> แก้แล้วกดส่ง <button class="btn sm" id="fixOff" style="margin-left:6px">ยกเลิก</button></div>`:''}
-    ${stepHead('②', dr.date ? 'ส่งผลย้อนหลัง · '+shortTh(dr.date) : 'ส่งผลเข้าศูนย์', 'ระหว่างแข่ง = ป้อนคะแนน · ผลสุดท้าย = ถ่ายรูปฟอร์มที่กรรมการเซ็น')}
+    ${stepHead('②', dr.date ? 'ส่งผลย้อนหลัง · '+shortTh(dr.date) : 'ส่งผลเข้าศูนย์', 'ถึงสนาม = ถ่ายรายชื่อนักกีฬา · ระหว่างแข่ง = ป้อนคะแนน · จบ = ถ่ายฟอร์มผลที่กรรมการเซ็น')}
     ${d.onDuty || dr.date ? '' : `<div class="hint">วันนี้คุณไม่มีชื่อในตารางเวรภาคสนาม หากมาช่วยงาน เลือกชนิดกีฬาจาก "กีฬาอื่นวันนี้" ได้</div>`}
     <label class="f">2.1 ส่งอะไร</label>
-    <div class="pills" id="kinds">${['update','result'].map(k=>`<button class="pill ${dr.kind===k?'on':''}" data-k="${k}" style="flex:1;min-width:30%">${KIND[k][0]}<small>${KIND[k][1]}</small></button>`).join('')}</div>
+    <div class="pills" id="kinds">${['roster','update','result'].map(k=>`<button class="pill ${dr.kind===k?'on':''}" data-k="${k}" style="flex:1;min-width:30%">${KIND[k][0]}<small>${KIND[k][1]}</small></button>`).join('')}</div>
     <label class="f">2.2 เลือกชนิดกีฬา</label>
     <div class="pills" id="sports">${d.sports.map(sportBtn).join('') || '<span class="muted small">ไม่มีกีฬาของกลุ่มคุณวันนี้</span>'}</div>
     ${d.otherSports.length ? (showO ? `<h3>กีฬาอื่นวันนี้</h3><div class="pills" id="sports2">${d.otherSports.map(sportBtn).join('')}</div>` : `<button class="btn sm" id="moreSp" style="margin-top:8px">+ กีฬาอื่นวันนี้</button>`) : ''}
 
-    <label class="f">2.3 เลือกคู่ที่ (ดูเลขคู่บนฟอร์ม)</label>
+    <label class="f">2.3 เลือกคู่ที่ ${dr.kind==='roster'?'<span class="muted">(ไม่บังคับ · รายชื่อทั้งชนิดกีฬาไม่ต้องเลือก · แตะซ้ำเพื่อยกเลิก)</span>':'(ดูเลขคู่บนฟอร์ม)'}</label>
     ${!dr.sport ? '<div class="muted small">เลือกชนิดกีฬาก่อน</div>' :
       ms.length ? (()=>{ const pre = ms.some(m=>!/^\d+$/.test(String(m.matchNo)));
         const court = v => { const c = String(v||'').match(/สนาม\s*(\d)$/); return c ? ' · สนาม '+c[1] : ''; };
@@ -451,13 +459,14 @@ function renderSubmit(showOther){
       : `<input id="mIn" type="text" value="${esc(dr.matchNo)}" placeholder="เลขคู่ / รายการ / ฮีท ตามฟอร์ม เช่น 3"><div class="small muted" style="margin-top:4px">กีฬาแบบจัดลำดับ (เช่น กรีฑา) ใส่เลขรายการหรือฮีทตามฟอร์ม</div>`}
 
     ${dr.kind==='update' ? `<label class="f">2.4 ป้อนคะแนนล่าสุด</label>${dr.sport && dr.matchNo ? '<div id="scoreBox"></div>' : '<div class="muted small">เลือกชนิดกีฬาและคู่ที่ก่อน</div>'}` : `
-    <label class="f">2.4 ถ่ายรูปฟอร์มที่กรรมการเซ็นแล้ว</label>
-    <div class="hint">ถ่ายให้ <b>ติดทั้งแผ่น</b> วางบนพื้นเรียบ ไม่ย้อนแสง อ่านคะแนนและลายเซ็นได้ชัด · ส่งได้ไม่เกิน 3 รูป (เช่น ใบบันทึกผล + แบบรับรองผล)</div>
+    <label class="f">2.4 ${dr.kind==='roster'?'ถ่ายรูปรายชื่อนักกีฬา (ได้หลายรูป)':'ถ่ายรูปฟอร์มที่กรรมการเซ็นแล้ว'}</label>
+    ${photoTips(dr.kind==='roster' ? 'ขอใบรายชื่อจากเทคนิคกีฬา ถ่าย<b>ทีละแผ่น</b> ให้อ่านชื่อและเบอร์เสื้อได้ · ไม่เกิน '+MAXP.roster+' รูปต่อครั้ง (เกินให้ส่งอีกครั้ง)' : 'ถ่ายให้ <b>ติดทั้งแผ่น</b> อ่านคะแนนและลายเซ็นได้ชัด · ไม่เกิน 3 รูป (เช่น ใบบันทึกผล + แบบรับรองผล)')}
     <div class="row" style="margin-top:8px">
       <label class="btn" for="cam">📷 ถ่ายรูป</label><input id="cam" type="file" accept="image/*" capture="environment" hidden>
       <label class="btn" for="gal">🖼️ เลือกจากคลังภาพ</label><input id="gal" type="file" accept="image/*" multiple hidden>
     </div>
-    <div class="thumbs">${dr.photos.map((p,i)=>`<div class="thumb"><img src="${p}"><button data-rm="${i}" aria-label="ลบรูป">✕</button></div>`).join('')}</div>`}
+    <div class="thumbs">${dr.photos.map((p,i)=>`<div class="thumb"><img src="${p}" data-zoom="${i}"><button data-rm="${i}" aria-label="ลบรูป">✕</button><button class="trot" data-rot="${i}" aria-label="หมุนรูป">⟳</button></div>`).join('')}</div>
+    ${dr.photos.length?'<div class="small muted">แตะรูปเพื่อดูใหญ่ ตรวจว่าอ่านออก · ⟳ หมุนรูปที่ตะแคง</div>':''}`}
     <div id="sErr" style="margin-top:10px"></div>
     <label class="f">2.5 กดส่ง</label>
     <button class="btn pri block" id="send" ${sendReady(dr) ? '' : 'disabled'}>ส่ง${dr.kind?KIND[dr.kind][0].replace(/^\S+ /,''):''}ไปศูนย์ประมวลผล</button>
@@ -471,15 +480,34 @@ function renderSubmit(showOther){
   const pick = e => { const b=e.target.closest('[data-sport]'); if(!b) return; dr.sport=b.dataset.sport; dr.matchNo=''; dr.score=null; saveDraft(); renderSubmit(); };
   $('#sports').onclick = pick; if ($('#sports2')) $('#sports2').onclick = pick;
   if ($('#moreSp')) $('#moreSp').onclick = () => renderSubmit(true);
-  if ($('#matches')) $('#matches').onclick = e => { const b=e.target.closest('[data-m]'); if(!b) return; dr.matchNo=b.dataset.m; ensureScore(dr); saveDraft(); renderSubmit(); };
+  if ($('#matches')) $('#matches').onclick = e => { const b=e.target.closest('[data-m]'); if(!b) return; dr.matchNo = dr.kind==='roster' && dr.matchNo===b.dataset.m ? '' : b.dataset.m; ensureScore(dr); saveDraft(); renderSubmit(); };
   if ($('#mIn')){ $('#mIn').oninput = e => { dr.matchNo = e.target.value.trim(); saveDraft(); $('#send').disabled = !sendReady(dr); $('#sendHint').textContent = sendHint(dr); };
     $('#mIn').onchange = () => { if (dr.kind==='update'){ ensureScore(dr); saveDraft(); renderSubmit(); } }; }
   $('#kinds').onclick = e => { const b=e.target.closest('[data-k]'); if(!b) return; dr.kind=b.dataset.k; ensureScore(dr); saveDraft(); renderSubmit(); };
   if ($('#fixOff')) $('#fixOff').onclick = () => { S.draft = newDraft(); store('draft'); go('mine'); };
   if (dr.kind==='update'){ ensureScore(dr); renderScore(); }
-  const add = async e => { const files=[...e.target.files]; for (const f of files){ if (dr.photos.length>=3) { toast('ส่งได้ไม่เกิน 3 รูป'); break; } dr.photos.push(await shrink(f)); } saveDraft(); renderSubmit(); };
+  const add = async e => {
+    const files=[...e.target.files], max = MAXP[dr.kind] || 3; e.target.value = '';
+    const done = busyOn('กำลังตรวจรูป…');
+    let warn = [];
+    try{
+      for (const f of files){
+        if (dr.photos.length>=max) { toast('ส่งได้ไม่เกิน '+max+' รูปต่อครั้ง'); break; }
+        const r = await shrink(f, dr.kind==='roster'?1600:1800); dr.photos.push(r.url);
+        if (r.issues.length) warn.push({i:dr.photos.length-1, issues:r.issues});
+      }
+    } finally { done(); }
+    saveDraft(); renderSubmit();
+    // รูปมืด/เบลอ → ถามให้ถ่ายใหม่ (ศูนย์อ่านไม่ออกจะต้องตีกลับ เสียเวลากว่า)
+    for (const w of warn.reverse()){
+      const keep = await confirmDlg('รูปที่ '+(w.i+1)+' อาจอ่านไม่ออก', `<img src="${dr.photos[w.i]}" style="max-width:100%;max-height:40vh;display:block;margin:0 auto 8px">⚠️ ${w.issues.join(' · ')}<br><br><b>ถ่ายใหม่:</b> ถือกล้องนิ่งๆ ตรงเหนือกระดาษ แตะจอให้โฟกัสก่อนกด หาที่สว่าง/เปิดแฟลช`, 'ใช้รูปนี้', 'ลบ แล้วถ่ายใหม่');
+      if (!keep){ dr.photos.splice(w.i,1); saveDraft(); renderSubmit(); }
+    }
+  };
   if ($('#cam')){ $('#cam').onchange = add; $('#gal').onchange = add; }
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { dr.photos.splice(+b.dataset.rm,1); saveDraft(); renderSubmit(); });
+  document.querySelectorAll('[data-rot]').forEach(b => b.onclick = async () => { const i = +b.dataset.rot; dr.photos[i] = await rotateUrl(dr.photos[i]); saveDraft(); renderSubmit(); });
+  document.querySelectorAll('[data-zoom]').forEach(im => im.onclick = () => zoom(im.src, 0));
   $('#send').onclick = () => doSubmit(false);
   if ($('#closeSp')) $('#closeSp').onclick = () => closeSport(sd);
   if ($('#lateDay')) $('#lateDay').onchange = e => { if (e.target.value) setResultDate(e.target.value); };
@@ -487,19 +515,71 @@ function renderSubmit(showOther){
   if ($('#dropDraft')) $('#dropDraft').onclick = () => { S.draft = newDraft(); store('draft'); S.myDay = null; viewSubmit(); };
 }
 function saveDraft(){ store('draft', S.draft); }
-const sendReady = dr => !!(dr.kind && dr.sport && dr.matchNo && (dr.kind==='update' ? dr.score : dr.photos.length));
-const sendHint = dr => !dr.kind ? 'ยังไม่ได้เลือกว่าส่งอะไร (2.1)' : !dr.sport ? 'ยังไม่ได้เลือกชนิดกีฬา' : !dr.matchNo ? 'ยังไม่ได้เลือกคู่ที่'
+const sendReady = dr => !!(dr.kind && dr.sport && (dr.matchNo || dr.kind==='roster') && (dr.kind==='update' ? dr.score : dr.photos.length));
+const sendHint = dr => !dr.kind ? 'ยังไม่ได้เลือกว่าส่งอะไร (2.1)' : !dr.sport ? 'ยังไม่ได้เลือกชนิดกีฬา' : !dr.matchNo && dr.kind!=='roster' ? 'ยังไม่ได้เลือกคู่ที่'
   : dr.kind==='update' ? (dr.score ? 'ตรวจคะแนนแล้วกดส่ง' : 'ยังไม่ได้ป้อนคะแนน') : !dr.photos.length ? 'ยังไม่มีรูป' : 'พร้อมส่ง · ใช้เวลาประมาณ 5–15 วินาที อย่าปิดหน้านี้';
 
-async function shrink(file, max=1600, q=0.82){
+// ย่อรูป + ปรับแสงอัตโนมัติ (ยืดช่วงความสว่าง ช่วยรูปมืด/ซีด) + ตรวจว่ามืดหรือเบลอ → {url, issues}
+async function shrink(file, max=1800, q=0.82){
   const url = URL.createObjectURL(file);
   try{
-    const img = await new Promise((ok,bad)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=bad; i.src=url; });
+    const img = await new Promise((ok,bad)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=()=>bad(new Error('เปิดรูปไม่ได้ ลองถ่ายใหม่')); i.src=url; });
     const k = Math.min(1, max/Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas'); c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k);
-    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-    return c.toDataURL('image/jpeg', q);
+    const g = c.getContext('2d'); g.drawImage(img,0,0,c.width,c.height);
+    const issues = [];
+    try{
+      const st = imgStats(c);
+      if (st.mean < 70) issues.push('รูปมืด');
+      if (st.sharp < PHOTO_SHARP_MIN) issues.push('รูปเบลอ/สั่น');
+      autoLevels(g, c, st);
+    }catch(e){ /* เบราว์เซอร์ไม่ให้อ่านพิกเซล → ข้ามการตรวจ */ }
+    return {url: c.toDataURL('image/jpeg', q), issues};
   } finally { URL.revokeObjectURL(url); }
+}
+const PHOTO_SHARP_MIN = 18;
+// สถิติจากรูปย่อ 480px: ความสว่างเฉลี่ย, จุดมืด/สว่าง 1%, ความคม (ความแปรปรวนของขอบ — ตัวหนังสือชัดค่าสูง)
+function imgStats(c){
+  const w = Math.min(480, c.width), h = Math.round(c.height * w / c.width);
+  const t = document.createElement('canvas'); t.width = w; t.height = h;
+  const tg = t.getContext('2d'); tg.drawImage(c, 0, 0, w, h);
+  const d = tg.getImageData(0, 0, w, h).data, L = new Float32Array(w*h), hist = new Uint32Array(256);
+  let sum = 0;
+  for (let i=0, j=0; i<d.length; i+=4, j++){ const v = (d[i]*299 + d[i+1]*587 + d[i+2]*114)/1000; L[j]=v; sum+=v; hist[v|0]++; }
+  let n = 0, lo = 0, hi = 255; const cut = w*h*0.01;
+  for (let i=0;i<256;i++){ n+=hist[i]; if (n>cut){ lo=i; break; } }
+  n = 0; for (let i=255;i>=0;i--){ n+=hist[i]; if (n>cut){ hi=i; break; } }
+  // Laplacian variance บนช่วงที่ยืดแล้ว (ไม่ให้รูปมืดถูกนับว่าเบลอ)
+  const sc = 255/Math.max(30, hi-lo); let s1=0, s2=0, m=0;
+  for (let y=1;y<h-1;y++) for (let x=1;x<w-1;x++){ const j=y*w+x; const v=(4*L[j]-L[j-1]-L[j+1]-L[j-w]-L[j+w])*sc; s1+=v; s2+=v*v; m++; }
+  const mean1 = s1/m;
+  return {mean: sum/(w*h), lo, hi, sharp: Math.sqrt(Math.max(0, s2/m - mean1*mean1))};
+}
+// ยืดช่วงความสว่างให้เต็ม (จุดมืด 1% → ดำ, จุดสว่าง 1% → ขาว) จำกัดการขยายไม่เกิน 2.5 เท่า
+function autoLevels(g, c, st){
+  const range = st.hi - st.lo; if (range > 215) return;
+  const gain = Math.min(2.5, 245/Math.max(1, range)), off = st.lo;
+  const im = g.getImageData(0, 0, c.width, c.height), d = im.data;
+  const lut = new Uint8ClampedArray(256); for (let i=0;i<256;i++) lut[i] = (i-off)*gain + 5;
+  for (let i=0;i<d.length;i+=4){ d[i]=lut[d[i]]; d[i+1]=lut[d[i+1]]; d[i+2]=lut[d[i+2]]; }
+  g.putImageData(im, 0, 0);
+}
+async function rotateUrl(src){
+  const img = await new Promise((ok,bad)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=bad; i.src=src; });
+  const c = document.createElement('canvas'); c.width = img.naturalHeight; c.height = img.naturalWidth;
+  const g = c.getContext('2d'); g.translate(c.width, 0); g.rotate(Math.PI/2); g.drawImage(img, 0, 0);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+// วิธีถ่ายให้อ่านออก (กางดูได้) · ปัญหาที่เจอบ่อย: เอียง ไม่ชัด แสงไม่พอ
+function photoTips(main){
+  return `<div class="hint">${main}
+    <details style="margin-top:6px"><summary><b>📸 วิธีถ่ายให้ชัด ไม่เอียง</b></summary><ol style="margin:6px 0 0;padding-left:20px">
+      <li><b>วางกระดาษบนพื้นเรียบ</b> (โต๊ะ/คลิปบอร์ด) ไม่ถือมือเดียวถ่าย</li>
+      <li><b>ถือโทรศัพท์ขนานกับกระดาษ</b> มองลงตรงๆ จากด้านบน ไม่ถ่ายเฉียง · ให้ขอบกระดาษตรงกับขอบจอ</li>
+      <li><b>แตะที่ตัวหนังสือบนจอ</b> ให้กล้องโฟกัสก่อน แล้วกดค้างนิ่งๆ 1 วินาที</li>
+      <li><b>หาที่สว่าง</b> ไม่ยืนบังแสงจนเกิดเงา · ในร่ม/ตอนเย็นให้เปิดแฟลช · ไม่ถ่ายย้อนแสง</li>
+      <li>กระดาษยาว ถ่ายเป็น<b>หลายรูป</b>ดีกว่าถ่ายไกลรูปเดียว</li>
+      <li>ถ่ายแล้ว<b>แตะรูปดูใหญ่</b> ถ้าอ่านตัวเลขไม่ออก ให้ลบแล้วถ่ายใหม่</li></ol></details></div>`;
 }
 
 async function doSubmit(force){
@@ -520,6 +600,7 @@ async function doSubmit(force){
     $('#app').innerHTML = `<div class="card" style="text-align:center">
       <div style="font-size:40px">✅</div><h2>ส่งผลเรียบร้อย</h2>
       <div class="muted">เลขรับเรื่อง</div><div class="bigid">${esc(s.id)}</div>
+      ${s.kind==='roster'?`<div class="hint" style="text-align:left">เก็บรูปรายชื่อแล้ว ศูนย์ใช้ดูชื่อ/เบอร์ผู้เล่นตอนป้อนผล · ถ้ามีรายชื่ออีกให้กด "ส่งรายการถัดไป"</div>`:''}
       ${s.kind==='result'?`<div class="hint" style="text-align:left">เขียนเลข <b>${esc(s.id)}</b> ที่มุมขวาบนของฟอร์มกระดาษ แล้วเก็บต้นฉบับส่งศูนย์ตอนเลิกงาน</div>`:''}
       <dl class="kv" style="text-align:left"><dt>ประเภท</dt><dd>${kindTag(s.kind)}</dd>${s.score?`<dt>คะแนน</dt><dd><b>${esc(scoreText(s.score))}</b></dd>`:''}${s.late?`<dt>วันที่แข่ง</dt><dd><b>${thDate(s.date)}</b> (ส่งย้อนหลัง)</dd>`:''}<dt>ชนิดกีฬา</dt><dd>${esc(s.sport)}</dd>${s.matchNo?`<dt>คู่ที่</dt><dd>${esc(s.matchNo)}</dd>`:''}<dt>เวลา</dt><dd>${hm(s.submittedAt)} น.</dd>${s.duplicateOf?`<dt>หมายเหตุ</dt><dd>ส่งซ้ำกับ ${esc(s.duplicateOf)}</dd>`:''}</dl>
       <div class="row">${s.kind==='update'?`<button class="btn pri" id="againSame">🔴 ส่งอัปเดตคู่ ${esc(s.matchNo)} อีก</button>`:''}<button class="btn ${s.kind==='update'?'':'pri'}" id="again">② ส่งรายการถัดไป</button><button class="btn" onclick="go('mine')">③ ดูสถานะ</button></div></div>`;
@@ -603,7 +684,7 @@ async function viewMine(){
     const ret = list.filter(s=>s.status==='RETURNED').length;
     const mb = $('#mBadge'); if (mb){ mb.hidden = !ret; mb.textContent = ret; }
     $('#app').innerHTML = `<div class="card">${stepHead('③', `ติดตามผลที่ส่งวันนี้ (${list.length})`, 'ดูว่าศูนย์รับและป้อนแล้วหรือยัง · รายการที่ถูกตีกลับต้องแก้แล้วส่งใหม่')}
-      <div class="small muted" style="margin-bottom:8px">${ST.SUBMITTED} → ${ST.CLAIMED} → ${ST.ENTERED} (หรือ ${ST.RETURNED} = ต้องส่งใหม่)</div>
+      <div class="small muted" style="margin-bottom:8px">${ST.SUBMITTED} → ${ST.CLAIMED} → ${ST.ENTERED} (หรือ ${ST.RETURNED} = ต้องส่งใหม่) · รูปรายชื่อ = ${ST.FILED}</div>
       ${ret?`<div class="err" style="margin-bottom:8px">มี ${ret} รายการถูกตีกลับ แก้คะแนนหรือถ่ายรูปใหม่แล้วกดส่งด้านล่าง</div>`:''}
       ${list.length ? `<div class="list">${list.map(s=>`<div class="item"><div class="grow">
         <div class="t">${esc(s.id)} · ${esc(s.sport)}${s.matchNo?' คู่ที่ '+esc(s.matchNo):''} ${kindTag(s.kind)}${s.officialAt?' <span class="tag green">🏅 official</span>':''}${s.date!==S.today?` <span class="tag">ของ ${shortTh(s.date)}</span>`:''}${s.late?' <span class="tag">ส่งย้อนหลัง</span>':''}</div>
@@ -628,7 +709,7 @@ async function viewMine(){
     document.querySelectorAll('input[data-id]').forEach(inp => inp.onchange = async e => {
       const f = e.target.files[0]; if(!f) return;
       toast('กำลังส่งรูปใหม่… อย่าปิดหน้านี้', 6000);
-      try{ await api('resubmit', {id:inp.dataset.id, photos:[await shrink(f)]}, {retries:2}); toast('ส่งใหม่แล้ว'); }catch(err){ toast(err.message, 4000); }
+      try{ await api('resubmit', {id:inp.dataset.id, photos:[(await shrink(f)).url]}, {retries:2}); toast('ส่งใหม่แล้ว'); }catch(err){ toast(err.message, 4000); }
       load_();
     });
   };
@@ -682,7 +763,7 @@ function renderQueue(){
   S.lastWaiting = waiting;
   document.title = (waiting?`(${waiting}) `:'') + 'คิวรับผล';
   const qb = $('#qBadge'); if (qb){ qb.hidden=!waiting; qb.textContent=waiting; }
-  const F = [['SUBMITTED','รอรับ'],['MINE','ของฉัน'],['OFFICIAL','รอ official'],['RETURNED','ตีกลับ'],['ENTERED','ป้อนแล้ว'],['ALL','ทั้งหมด']];
+  const F = [['SUBMITTED','รอรับ'],['MINE','ของฉัน'],['OFFICIAL','รอ official'],['RETURNED','ตีกลับ'],['ENTERED','ป้อนแล้ว'],['FILED','👥 รายชื่อ'],['ALL','ทั้งหมด']];
   const waitOff = s => s.kind==='result' && s.status==='ENTERED' && !s.officialAt; // ผลสุดท้ายที่ยังเป็น unofficial
   const cnt = k => k==='ALL'?items.length : k==='MINE'? items.filter(s=>s.status==='CLAIMED'&&s.claimCode===me).length : k==='OFFICIAL' ? items.filter(waitOff).length : items.filter(s=>s.status===k).length;
   $('#qf').innerHTML = F.map(([k,l])=>`<button class="pill ${qFilter===k?'on':''}" data-f="${k}">${l} <b>${cnt(k)}</b></button>`).join('');
@@ -748,6 +829,10 @@ function refreshQueueSel(){
       ${s.status==='ENTERED'&&admin?`<button class="btn danger" data-a="return">ตีกลับ (ผู้ดูแล)</button>`:''}
       ${s.status==='ENTERED'?`<a class="btn sm" data-site href="https://nakhonlamduangames.sskru.ac.th/" target="_blank" rel="noopener">🌐 ตรวจผลบนเว็บไซต์</a>`:''}
     </div>
+    ${(()=>{ if (s.kind==='roster') return '';
+      const rl = S.queue.items.filter(x => x.kind==='roster' && x.date===s.date && x.sport===s.sport && (!x.matchNo || x.matchNo===s.matchNo));
+      return rl.length ? `<div class="small" style="margin:0 0 10px">👥 รายชื่อนักกีฬา: ${rl.map(x=>`<button class="btn sm" data-go="${esc(x.id)}">${esc(x.id)}${x.matchNo?' คู่ '+esc(x.matchNo):''} · ${x.photoCount} รูป</button>`).join(' ')}</div>`
+        : `<div class="small muted" style="margin:0 0 10px">👥 ยังไม่มีรูปรายชื่อนักกีฬาของ${esc(s.sport)}วันนี้</div>`; })()}
     ${s.score ? `<div class="card" style="background:var(--bg);margin:0">${scoreHtml(s.score)}</div>
       ${(()=>{ const hist = S.queue.items.filter(x => x.id!==s.id && x.kind==='update' && x.date===s.date && x.sport===s.sport && x.matchNo===s.matchNo && x.score).sort((a,b)=>a.submittedAt<b.submittedAt?-1:1);
         return hist.length ? `<div class="small muted" style="margin-top:8px">ประวัติคู่นี้: ${hist.map(x=>`${hm(x.submittedAt)} ${esc(scoreText(x.score))}`).join(' → ')}</div>` : ''; })()}` : ''}
@@ -767,6 +852,7 @@ function refreshQueueSel(){
   };
   if (s.photoCount) show(0);
   $('#pTabs').onclick = e => { const b=e.target.closest('[data-p]'); if(b) show(+b.dataset.p); };
+  box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { S.sel = b.dataset.go; refreshQueueSel(); box.scrollIntoView({block:'start',behavior:'smooth'}); });
   $('#rot').onclick = () => { rot=(rot+90)%360; const im=$('#pBox img'); if(im) im.style.transform=`rotate(${rot}deg)`; };
   box.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
     const a = b.dataset.a; let body = {id:s.id};
@@ -836,7 +922,7 @@ async function refreshDash(){
       ${sports.map(s=>`<tr><td><b>${esc(s.sport)}</b><div class="small muted">${esc(s.venue)}</div></td><td>${esc(s.group)}</td>
         <td>${seg(s)}</td>
         <td>${s.submitted} / ${s.total ?? '?'}${s.hasMatchList?'':'<div class="small muted">'+(s.closed?'ปิดแล้ว':'ยังไม่มีตารางคู่')+'</div>'}</td>
-        <td>${s.complete?'<span class="tag green">✅ ครบ</span>':''}${s.official?`<span class="tag green">🏅 official ${s.official}</span>`:''}${s.updates?`<span class="tag">🔴 อัปเดต ${s.updates}</span>`:''}${s.overdue.map(o=>`<span class="tag red">⚠️ คู่ ${esc(o.matchNo)} (${esc(o.startTime)})</span>`).join('')}${s.returned?`<span class="tag red">↩️ ตีกลับ ${s.returned}</span>`:''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">ไม่มีการแข่งวันนี้</td></tr>'}
+        <td>${s.complete?'<span class="tag green">✅ ครบ</span>':''}${s.official?`<span class="tag green">🏅 official ${s.official}</span>`:''}${s.updates?`<span class="tag">🔴 อัปเดต ${s.updates}</span>`:''}${s.rosters?`<span class="tag">👥 รายชื่อ ${s.rosters}</span>`:''}${s.overdue.map(o=>`<span class="tag red">⚠️ คู่ ${esc(o.matchNo)} (${esc(o.startTime)})</span>`).join('')}${s.returned?`<span class="tag red">↩️ ตีกลับ ${s.returned}</span>`:''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">ไม่มีการแข่งวันนี้</td></tr>'}
       </tbody></table></div></div>
     <div class="card hrow"><div><b>คนประจำสนาม / ใครมาแล้ว / โทรตามคน</b><div class="small muted">ดูได้ที่แท็บการมาทำงาน</div></div>
       <button class="btn sm" onclick="S.attDate=S.dashDate; go('attend')">ไปที่การมาทำงาน →</button></div>`;
@@ -1041,11 +1127,13 @@ const HELP = {
     <h3>① เช็กอิน — เมื่อไปถึงสนาม</h3>
     <ul><li>แท็บ ① → เลือกชนิดกีฬาที่คุณประจำ (กีฬาของกลุ่มคุณอยู่ด้านบน)</li><li>ย้ายสนาม → กลับมาแท็บ ① แล้วเลือกกีฬาใหม่</li></ul>
     <h3>② ส่งผลเข้าศูนย์ — เลือก "ส่งอะไร" ทุกครั้ง</h3>
-    <ul><li><b>🔴 ระหว่างแข่ง</b> = <b>ป้อนคะแนน ไม่ต้องถ่ายรูป</b> ทุกครั้งที่คะแนนเปลี่ยน มีประตู ใบเหลือง/แดง หรือจบเซต · ฟอร์มจะเติมชื่อทีมและคะแนนล่าสุดให้ แค่กด + แล้วส่ง · มีคำอธิบายว่ากีฬานั้นนับคะแนนแบบไหน (📖) · หลังส่งกด "ส่งอัปเดตคู่นี้อีก" ได้เลย</li>
+    <ul><li><b>👥 รายชื่อนักกีฬา</b> = ถึงสนามแล้ว <b>ขอใบรายชื่อนักกีฬาจากเทคนิคกีฬา</b> ถ่ายทีละแผ่น (ได้หลายรูป ไม่เกิน 10 รูปต่อครั้ง) · ไม่ต้องเลือกคู่ถ้าเป็นรายชื่อทั้งชนิดกีฬา · ศูนย์ใช้ดูชื่อ/เบอร์ผู้เล่น</li>
+      <li><b>⚽ ฟุตบอล/ฟุตซอล ระหว่างแข่ง</b>: มีประตู กด <b>⚽ ยิงเข้า</b> ใต้ชื่อทีมที่ยิง แล้วใส่ <b>เบอร์เสื้อ</b> และ <b>นาที</b> (ไม่รู้เว้นว่างได้) · ใบเหลือง/ใบแดง กดใต้ทีมของผู้เล่นแล้วใส่เบอร์/นาทีเหมือนกัน · กดผิดกด ✕ คะแนนจะลดให้เอง</li>
+      <li><b>🔴 ระหว่างแข่ง</b> = <b>ป้อนคะแนน ไม่ต้องถ่ายรูป</b> ทุกครั้งที่คะแนนเปลี่ยน มีประตู ใบเหลือง/แดง หรือจบเซต · ฟอร์มจะเติมชื่อทีมและคะแนนล่าสุดให้ แค่กด + แล้วส่ง · มีคำอธิบายว่ากีฬานั้นนับคะแนนแบบไหน (📖) · หลังส่งกด "ส่งอัปเดตคู่นี้อีก" ได้เลย</li>
       <li><b>🏁 ผลสุดท้าย</b> = แข่งจบ <b>ถ่ายรูปฟอร์มที่กรรมการเซ็นแล้ว</b> (1 ครั้งต่อคู่)</li>
       <li><b>ตารางแบ่งสาย / โปรแกรมแข่ง</b> ที่เทคนิคกีฬาอัปเดต → ส่งทาง <b>กลุ่ม LINE รวม</b> (ไม่ส่งในแอป)</li></ul>
     <ol><li>เลือกส่งอะไร → เลือกชนิดกีฬา → เลือกคู่ที่ (ตามเลขบนฟอร์ม)</li><li>ผลสุดท้าย: ตรวจฟอร์มว่าคะแนนครบ และกรรมการเซ็นแล้ว</li>
-      <li>ถ่ายรูปให้ <b>ติดทั้งแผ่น</b> วางบนพื้นเรียบ ไม่ย้อนแสง (ได้ไม่เกิน 3 รูป)</li><li>กดส่ง แล้วรอ 5–15 วินาที อย่าปิดหน้าจอ</li>
+      <li>ถ่ายรูปให้ <b>ติดทั้งแผ่น</b> (ได้ไม่เกิน 3 รูป): วางบนพื้นเรียบ · <b>ถือโทรศัพท์ขนานกับกระดาษ มองตรงจากด้านบน</b> (ไม่เอียง) · <b>แตะจอให้โฟกัส</b>แล้วถือนิ่ง · หาที่สว่าง/เปิดแฟลช ไม่ให้เงาบัง · ถ้าระบบเตือน "มืด/เบลอ" ให้ถ่ายใหม่ · รูปตะแคงกด ⟳ หมุนได้</li><li>กดส่ง แล้วรอ 5–15 วินาที อย่าปิดหน้าจอ</li>
       <li>ผลสุดท้ายได้ <b>เลขรับเรื่อง</b> เช่น 07-015 → เขียนที่มุมขวาบนของฟอร์ม แล้วเก็บฟอร์มไว้</li></ol>
     <h3>③ ติดตามผล</h3>
     <ul><li>⏳ รอรับ → ✍️ กำลังป้อน → ✅ ป้อน กกท. แล้ว</li><li>↩️ ตีกลับ = ศูนย์อ่านไม่ได้หรือข้อมูลไม่ตรง → อ่านเหตุผล ถ่ายรูปใหม่ แล้วกดส่งในหน้า ③</li></ul>
@@ -1135,9 +1223,9 @@ function viewHelp(unbound){
 const SCORE = (() => {
   const M = {}, put = (names, spec) => names.forEach(n => M[n] = spec);
   const FOOT_EV = [['goal','⚽ ประตู'],['yellow','🟨 ใบเหลือง'],['red','🟥 ใบแดง']];
-  put(['ฟุตบอล'], {t:'goal', unit:'ประตู', periods:['ครึ่งแรก','พักครึ่ง','ครึ่งหลัง','ต่อเวลา','ยิงจุดโทษ'], ev:FOOT_EV,
+  put(['ฟุตบอล'], {t:'goal', unit:'ประตู', scorers:true, periods:['ครึ่งแรก','พักครึ่ง','ครึ่งหลัง','ต่อเวลา','ยิงจุดโทษ'], ev:FOOT_EV,
     help:'นับ <b>ประตู</b> แข่ง 2 ครึ่ง ทีมที่ยิงได้มากกว่าชนะ · รอบตัดเชือกถ้าเสมออาจต่อเวลาหรือยิงจุดโทษ · กด + เมื่อมีประตู และบันทึกใบเหลือง/ใบแดงในเหตุการณ์'});
-  put(['ฟุตบอล 7 คน','ฟุตซอล'], {t:'goal', unit:'ประตู', periods:['ครึ่งแรก','พักครึ่ง','ครึ่งหลัง','ต่อเวลา','ยิงจุดโทษ'], ev:FOOT_EV,
+  put(['ฟุตบอล 7 คน','ฟุตซอล'], {t:'goal', unit:'ประตู', scorers:true, periods:['ครึ่งแรก','พักครึ่ง','ครึ่งหลัง','ต่อเวลา','ยิงจุดโทษ'], ev:FOOT_EV,
     help:'นับ <b>ประตู</b> แข่ง 2 ครึ่ง ทีมที่ยิงได้มากกว่าชนะ · ถ้าเสมอในรอบตัดเชือกอาจยิงจุดโทษ · บันทึกใบเหลือง/ใบแดงในเหตุการณ์'});
   put(['แฮนด์บอล'], {t:'goal', unit:'ประตู', periods:['ครึ่งแรก','พักครึ่ง','ครึ่งหลัง','ต่อเวลา','ยิงลูกโทษ'], ev:[['goal','🤾 ประตู'],['yellow','🟨 ใบเหลือง'],['susp','⏱ พัก 2 นาที'],['red','🟥 ใบแดง']],
     help:'นับ <b>ประตู</b> แข่ง 2 ครึ่ง ประตูเยอะ (หลักสิบ) เป็นเรื่องปกติ · ผู้เล่นทำผิดอาจถูกพัก 2 นาที'});
@@ -1172,7 +1260,7 @@ function teamsFromNote(note, spec){
 function blankScore(spec, note){
   const [a,b] = teamsFromNote(note, spec);
   const sc = {t:spec.t, a, b, note:''};
-  if (spec.t==='goal'){ sc.sa=0; sc.sb=0; sc.period=spec.periods[0]; sc.ev=[]; }
+  if (spec.t==='goal'){ sc.sa=0; sc.sb=0; sc.period=spec.periods[0]; sc.ev=[]; sc.ps={}; sc.pl=spec.periods; }
   if (spec.t==='points'){ sc.sa=0; sc.sb=0; }
   if (spec.t==='sets'){ sc.sets=[['','']]; sc.u = spec.unit; } // หน่วย (เซต/เกม/เฟรม) ใช้ตอนแสดงผล
   if (spec.t==='quarters') sc.q=[['',''],['',''],['',''],['','']];
@@ -1183,11 +1271,37 @@ const num = v => { const n = parseInt(v,10); return isNaN(n) ? 0 : n; };
 // เซตที่ชนะ = นับเฉพาะเซตที่จบแล้ว (ทุกแถวยกเว้นแถวสุดท้าย ซึ่งคือเซตที่กำลังแข่ง) · กด "+ เซตถัดไป" เมื่อเซตเดิมจบ
 const setsWon = sc => (sc.sets||[]).slice(0, -1).reduce((w,[x,y]) => { if (num(x)!==num(y)) w[num(x)>num(y)?0:1]++; return w; }, [0,0]);
 const qTotal = sc => (sc.q||[]).reduce((t,[x,y]) => [t[0]+num(x), t[1]+num(y)], [0,0]);
+// คะแนนรายช่วง (กีฬาแบบครึ่ง): sc.ps = {ครึ่งแรก:[a,b], ครึ่งหลัง:[a,b], …} · ระบบ กกท. กรอกรายช่วงในช่อง Set 1, 2, …
+// คะแนนรวม sa/sb ไม่นับยิงจุดโทษ (แสดงแยก) · พักครึ่ง → นับเป็นครึ่งแรก
+const isPK = p => /จุดโทษ|ลูกโทษ/.test(p||'');
+const scorePer = sc => sc.period==='พักครึ่ง' || !sc.period ? 'ครึ่งแรก' : sc.period;
+function addGoal(sc, team, d, per){
+  per = per || scorePer(sc); sc.ps = sc.ps || {};
+  const i = team==='b' ? 1 : 0, cur = sc.ps[per] || [0,0];
+  if (d < 0 && !cur[i] && !isPK(per)){ // ช่วงนี้ยังไม่มีประตู → ลดจากช่วงก่อนหน้าล่าสุดที่มี · ไม่มีเลย (ข้อมูลก่อนแยกช่วง) → ลดเฉพาะคะแนนรวม
+    const order = (sc.pl || []).filter(p => p!=='พักครึ่ง' && !isPK(p)), at = order.indexOf(per);
+    const prev = order.slice(0, at < 0 ? order.length : at).reverse().find(p => sc.ps[p] && sc.ps[p][i] > 0);
+    if (prev) sc.ps[prev][i]--;
+    sc['s'+team] = Math.max(0, num(sc['s'+team]) - 1); return; }
+  cur[i] = Math.max(0, cur[i] + d); sc.ps[per] = cur;
+  if (!isPK(per)) sc['s'+team] = Math.max(0, num(sc['s'+team]) + d);
+}
+// แถวคะแนนรายช่วงตามลำดับช่วงของกีฬา [{label, a, b, set}] · set = เลขช่อง Set ในระบบ กกท. · ส่วนที่ไม่รู้ช่วง (ข้อมูลก่อนแยกช่วง) แสดงแยก
+function periodRows(sc){
+  if (sc.t!=='goal' || !sc.ps) return [];
+  const order = (sc.pl || ['ครึ่งแรก','ครึ่งหลัง','ต่อเวลา','ยิงจุดโทษ']).filter(p => p!=='พักครึ่ง'); // sc.pl = ช่วงของกีฬานี้ (ใส่ตอนป้อน)
+  const keys = [...new Set([...order, ...Object.keys(sc.ps)])].filter(p => sc.ps[p] && (sc.ps[p][0]||sc.ps[p][1] || order.indexOf(p) <= order.indexOf(scorePer(sc))));
+  const rows = keys.map(p => ({label:p, a:sc.ps[p][0]||0, b:sc.ps[p][1]||0, set: order.indexOf(p)+1, pk:isPK(p)}));
+  const ua = num(sc.sa) - rows.filter(r=>!r.pk).reduce((t,r)=>t+r.a,0), ub = num(sc.sb) - rows.filter(r=>!r.pk).reduce((t,r)=>t+r.b,0);
+  if (ua>0 || ub>0) rows.unshift({label:'ไม่ระบุช่วง (ก่อนแยกบันทึก)', a:Math.max(0,ua), b:Math.max(0,ub), set:0});
+  return rows;
+}
 // สรุปคะแนนเป็นข้อความสั้น (ใช้ในรายการคิว/ของฉัน)
 function scoreText(sc){
   if (!sc) return '';
   const A = sc.a||'A', B = sc.b||'B';
-  if (sc.t==='goal' || sc.t==='points') return `${A} ${num(sc.sa)} - ${num(sc.sb)} ${B}${sc.period?' · '+sc.period:''}`;
+  if (sc.t==='goal' || sc.t==='points'){ const pr = periodRows(sc).filter(r => r.set && (r.a||r.b||!r.pk));
+    return `${A} ${num(sc.sa)} - ${num(sc.sb)} ${B}${sc.period?' · '+sc.period:''}${pr.length>1||pr.some(r=>r.pk)?' ('+pr.map(r=>`${r.pk?'จุดโทษ':r.label} ${r.a}-${r.b}`).join(', ')+')':''}`; }
   if (sc.t==='sets'){ const w = setsWon(sc), n = (sc.sets||[]).length, cur = (sc.sets||[])[n-1] || ['','']; const u = sc.u || 'เซต';
     return `${A} ${w[0]} - ${w[1]} ${B} (${u}) · ${u}ที่ ${n}: ${num(cur[0])}-${num(cur[1])}`; }
   if (sc.t==='quarters'){ const t = qTotal(sc); return `${A} ${t[0]} - ${t[1]} ${B} (Q${(sc.q||[]).filter(x=>x[0]!==''||x[1]!=='').length})`; }
@@ -1199,14 +1313,16 @@ function scoreHtml(sc){
   if (!sc) return '<span class="muted">ไม่มีข้อมูลคะแนน</span>';
   const A = esc(sc.a||'A'), B = esc(sc.b||'B'), row = (l,x,y) => `<tr><td class="muted">${l}</td><td style="text-align:center"><b>${x}</b></td><td style="text-align:center"><b>${y}</b></td></tr>`;
   let h = `<table class="sctbl"><thead><tr><th></th><th style="text-align:center">${A}</th><th style="text-align:center">${B}</th></tr></thead><tbody>`;
-  if (sc.t==='goal' || sc.t==='points') h += row(sc.t==='goal'?'ประตู':'คะแนน', num(sc.sa), num(sc.sb));
-  if (sc.t==='sets'){ const n = (sc.sets||[]).length; (sc.sets||[]).forEach((s,i)=>{ h += row('เซต/เกม '+(i+1)+(i===n-1?' (กำลังแข่ง)':''), num(s[0]), num(s[1])); }); const w = setsWon(sc); h += row('<b>ชนะ (จบแล้ว)</b>', w[0], w[1]); }
-  if (sc.t==='quarters'){ (sc.q||[]).forEach((s,i)=>{ if (s[0]!==''||s[1]!=='') h += row(i<4?'Q'+(i+1):'OT'+(i-3), num(s[0]), num(s[1])); }); const t = qTotal(sc); h += row('<b>รวม</b>', t[0], t[1]); }
+  if (sc.t==='goal' || sc.t==='points'){ const pr = periodRows(sc);
+    pr.forEach(r => { h += row(`${esc(r.label)}${r.set?` <small>(ช่อง Set ${r.set})</small>`:''}`, r.a, r.b); });
+    h += row(`<b>${sc.t==='goal'?'รวม (ประตู)':'คะแนน'}</b>${pr.some(r=>r.pk)?' <small>ไม่รวมจุดโทษ</small>':''}`, num(sc.sa), num(sc.sb)); }
+  if (sc.t==='sets'){ const n = (sc.sets||[]).length; (sc.sets||[]).forEach((s,i)=>{ h += row(esc(sc.u||'เซต')+' '+(i+1)+` <small>(ช่อง Set ${i+1})</small>`+(i===n-1?' <small>กำลังแข่ง</small>':''), num(s[0]), num(s[1])); }); const w = setsWon(sc); h += row('<b>ชนะ (จบแล้ว)</b>', w[0], w[1]); }
+  if (sc.t==='quarters'){ (sc.q||[]).forEach((s,i)=>{ if (s[0]!==''||s[1]!=='') h += row((i<4?'Q'+(i+1):'OT'+(i-3))+` <small>(ช่อง Set ${i+1})</small>`, num(s[0]), num(s[1])); }); const t = qTotal(sc); h += row('<b>รวม</b>', t[0], t[1]); }
   if (sc.t==='rounds') h += row('ยกที่ '+esc(sc.round||'-'), esc(sc.sa===''?'-':sc.sa), esc(sc.sb===''?'-':sc.sb));
   h += '</tbody></table>';
   if (sc.t==='note') h = '';
   if (sc.period) h += `<div class="small">ช่วง: <b>${esc(sc.period)}</b></div>`;
-  if ((sc.ev||[]).length) h += `<div class="small" style="margin-top:4px">${sc.ev.map(e=>`${esc(evLabel(sc,e.k))} ${e.team==='b'?B:A}${e.no?' #'+esc(e.no):''}${e.min?' นาทีที่ '+esc(e.min):''}`).join('<br>')}</div>`;
+  if ((sc.ev||[]).length) h += `<div class="small" style="margin-top:4px">${sc.ev.map(e=>`${esc(evLabel(sc,e.k))} <b>${e.team==='b'?B:A}</b>${e.no?' เบอร์ '+esc(e.no):' (ไม่ระบุเบอร์)'}${e.name?' '+esc(e.name):''}${e.min?' นาทีที่ '+esc(e.min):''}${e.per&&e.per!=='ครึ่งแรก'?' · '+esc(e.per):''}`).join('<br>')}</div>`;
   if (sc.note) h += `<div class="small" style="margin-top:4px">หมายเหตุ: ${esc(sc.note)}</div>`;
   return h;
 }
@@ -1222,7 +1338,19 @@ function renderScore(){
   if (sc.t==='goal' || sc.t==='points'){
     body = `<div class="scgrid"><div><input class="tin" data-p="a" value="${A}"><div>${step('a')}</div></div><div class="vs">-</div><div><input class="tin" data-p="b" value="${B}"><div>${step('b')}</div></div></div>`;
     if (sc.t==='goal') body += `<div class="small muted" style="margin-top:8px">ช่วงเวลา</div><div class="pills" id="per">${spec.periods.map(p=>`<button class="pill ${sc.period===p?'on':''}" data-per="${p}">${p}</button>`).join('')}</div>`;
-    if (sc.t==='goal' && spec.ev.length) body += `<div class="small muted" style="margin-top:10px">เหตุการณ์ (ไม่บังคับ)</div>
+    if (sc.t==='goal' && spec.scorers){
+      // ฟุตบอล/ฟุตซอล: กด ⚽ ที่ฝั่งทีม = เพิ่มประตู + แถวบันทึกเบอร์/นาที (ศูนย์ต้องใช้กรอกผู้ทำประตูใน กกท.)
+      const evBtns = side => `<div class="evbtns">${spec.ev.map(([k,l])=>`<button class="btn sm ${k==='goal'?'pri':''}" data-evadd="${k}" data-team="${side}">${l.split(' ')[0]} ${k==='goal'?'ยิงเข้า':l.split(' ').slice(1).join(' ')}</button>`).join('')}</div>`;
+      body = `<div class="scgrid"><div><input class="tin" data-p="a" value="${A}"><div class="stepper"><b class="big">${num(sc.sa)}</b></div>${evBtns('a')}</div><div class="vs">-</div><div><input class="tin" data-p="b" value="${B}"><div class="stepper"><b class="big">${num(sc.sb)}</b></div>${evBtns('b')}</div></div>
+        <div class="small muted" style="margin-top:6px">มีประตู กด <b>⚽ ยิงเข้า</b> ใต้ชื่อทีมที่ยิง แล้วใส่<b>เบอร์เสื้อ</b>และ<b>นาที</b> (ไม่รู้เว้นว่างได้) · ใบเหลือง/แดงทำแบบเดียวกัน</div>
+        <div class="small muted" style="margin-top:10px">ช่วงเวลา</div><div class="pills" id="per">${spec.periods.map(p=>`<button class="pill ${sc.period===p?'on':''}" data-per="${p}">${p}</button>`).join('')}</div>
+        <div class="small muted" style="margin-top:10px">เหตุการณ์ (${(sc.ev||[]).length})</div>
+        <div id="evs">${(sc.ev||[]).map((e,i)=>({e,i})).reverse().map(({e,i})=>`<div class="evrow"><span class="evl">${esc(evLabel(sc,e.k))}<br><small>${e.team==='b'?B:A}${e.per&&e.per!=='ครึ่งแรก'?' · '+esc(e.per):''}</small></span>
+          <input data-ev="${i}" data-f="no" value="${esc(e.no||'')}" placeholder="เบอร์" inputmode="numeric" style="width:58px">
+          <input data-ev="${i}" data-f="min" value="${esc(e.min||'')}" placeholder="นาที" inputmode="numeric" style="width:58px">
+          <input data-ev="${i}" data-f="name" value="${esc(e.name||'')}" placeholder="ชื่อ (ถ้ารู้)" style="flex:1;min-width:80px">
+          <button class="btn sm" data-evrm="${i}" aria-label="ลบ">✕</button></div>`).join('') || '<div class="small muted">ยังไม่มี</div>'}</div>`;
+    } else if (sc.t==='goal' && spec.ev.length) body += `<div class="small muted" style="margin-top:10px">เหตุการณ์ (ไม่บังคับ)</div>
       <div id="evs">${(sc.ev||[]).map((e,i)=>`<div class="evrow"><span>${esc(evLabel(sc,e.k))}</span>
         <select data-ev="${i}" data-f="team"><option value="a" ${e.team!=='b'?'selected':''}>${A}</option><option value="b" ${e.team==='b'?'selected':''}>${B}</option></select>
         <input data-ev="${i}" data-f="no" value="${esc(e.no||'')}" placeholder="เบอร์" inputmode="numeric" style="width:64px">
@@ -1250,7 +1378,12 @@ function renderScore(){
       <table class="sctbl" style="margin-top:8px"><thead><tr><th></th><th><input class="tin" data-p="a" value="${A}"></th><th><input class="tin" data-p="b" value="${B}"></th></tr></thead><tbody>
       <tr><td class="muted">${spec.unit||'คะแนน'} (ถ้ามี)</td><td>${nin('sa', sc.sa)}</td><td>${nin('sb', sc.sb)}</td></tr></tbody></table>`;
   }
-  box.innerHTML = `<div class="hint" style="margin-bottom:10px">📖 ${spec.help}</div>${body}
+  if (sc.t==='goal') sc.pl = spec.periods;
+  const pr = periodRows(sc).filter(r => r.set);
+  if (sc.t==='goal' && pr.length) body += `<div class="small" style="margin-top:8px">คะแนนรายช่วง: ${pr.map(r=>`${esc(r.label)} <b>${r.a}-${r.b}</b>`).join(' · ')}</div>`;
+  const per = {goal:'จบครึ่ง (พักครึ่ง/จบครึ่งหลัง/ต่อเวลา)', sets:'จบ'+(spec.unit||'เซต'), quarters:'จบควอเตอร์'}[sc.t];
+  box.innerHTML = `<div class="hint" style="margin-bottom:10px">📖 ${spec.help}</div>
+    ${per ? `<div class="warnbox card" style="margin:0 0 10px;padding:8px 10px">📣 <b>ทุกครั้งที่${per} กดส่งอัปเดต</b> ศูนย์ต้องลงคะแนนรายช่วงในระบบ กกท. (สถานะ running) · จบเกมแล้วส่ง "ผลสุดท้าย" เป็นรูปฟอร์ม</div>` : ''}${body}
     <label class="small muted" style="display:block;margin-top:10px">${sc.t==='note'?'ข้อความอัปเดต':'หมายเหตุ (ไม่บังคับ)'}</label>
     <textarea id="scNote" rows="${sc.t==='note'?4:2}" placeholder="${sc.t==='note'?'เช่น จบรอบคัดเลือก 100 ม.ชาย ฮีท 1–3':'เช่น ทีมไหนขอเวลานอก ผู้เล่นบาดเจ็บ'}">${esc(sc.note||'')}</textarea>
     <div class="small" style="margin-top:8px">สรุปที่จะส่ง: <b id="scSum">${esc(scoreText(sc))}</b></div>`;
@@ -1259,12 +1392,21 @@ function renderScore(){
     if (sc.t==='quarters'){ const t = qTotal(sc); $('#w0').textContent = t[0]; $('#w1').textContent = t[1]; }
     $('#send').disabled = !sendReady(dr); $('#sendHint').textContent = sendHint(dr); };
   box.onclick = e => {
-    const st = e.target.closest('[data-st]'); if (st){ const k='s'+st.dataset.st; sc[k] = Math.max(0, num(sc[k]) + Number(st.dataset.d)); $('#sv-'+st.dataset.st).textContent = sc[k]; return changed(); }
-    const per = e.target.closest('[data-per]'); if (per){ sc.period = per.dataset.per; return changed(true); }
+    const st = e.target.closest('[data-st]'); if (st){ const k='s'+st.dataset.st;
+      if (sc.t==='goal'){ addGoal(sc, st.dataset.st, Number(st.dataset.d)); return changed(true); }
+      sc[k] = Math.max(0, num(sc[k]) + Number(st.dataset.d)); $('#sv-'+st.dataset.st).textContent = sc[k]; return changed(); }
+    const per = e.target.closest('[data-per]'); if (per){ const old = sc.period; sc.period = per.dataset.per;
+      if (old && old!==sc.period && !/พักครึ่ง/.test(old)) toast(`จบ${old}แล้ว? กดส่งอัปเดตด้วย ศูนย์จะลงผลรายช่วงใน กกท.`, 4000);
+      return changed(true); }
     const r = e.target.closest('[data-r]'); if (r){ sc.round = r.dataset.r; return changed(true); }
-    const ea = e.target.closest('[data-evadd]'); if (ea){ sc.ev = sc.ev||[]; sc.ev.push({k:ea.dataset.evadd, team:'a', no:'', min:''}); return changed(true); }
-    const er = e.target.closest('[data-evrm]'); if (er){ sc.ev.splice(+er.dataset.evrm,1); return changed(true); }
-    if (e.target.id==='setAdd'){ sc.sets.push(['','']); return changed(true); }
+    const ea = e.target.closest('[data-evadd]'); if (ea){ sc.ev = sc.ev||[]; const team = ea.dataset.team || 'a';
+      sc.ev.push({k:ea.dataset.evadd, team, no:'', min:'', per:scorePer(sc)});
+      if (spec.scorers && ea.dataset.evadd==='goal') addGoal(sc, team, 1);
+      changed(true); const inp = $('#evs [data-f="no"]'); if (inp) inp.focus(); return; }
+    const er = e.target.closest('[data-evrm]'); if (er){ const ev = sc.ev[+er.dataset.evrm];
+      if (spec.scorers && ev.k==='goal') addGoal(sc, ev.team, -1, ev.per || scorePer(sc));
+      sc.ev.splice(+er.dataset.evrm,1); return changed(true); }
+    if (e.target.id==='setAdd'){ sc.sets.push(['','']); toast(`จบ${spec.unit}ที่ ${sc.sets.length-1} แล้ว กดส่งอัปเดตด้วย ศูนย์จะลงผล${spec.unit}นี้ใน กกท.`, 4000); return changed(true); }
     if (e.target.id==='setRm'){ sc.sets.pop(); return changed(true); }
     if (e.target.id==='otAdd'){ sc.q.push(['','']); return changed(true); }
   };
