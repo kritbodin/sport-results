@@ -151,6 +151,17 @@ a{color:var(--accent)}
 .help h3{color:var(--ink);font-size:16px;margin:16px 0 6px}
 .help ol,.help ul{padding-left:22px;margin:6px 0}.help li{margin:4px 0}
 .help .q{font-weight:600;margin-top:10px}
+/* แชตเจ้าหน้าที่ ↔ ภาคสนาม */
+.chatbar{display:flex;gap:10px;align-items:center;background:var(--accent);color:#fff;padding:10px 14px;border-radius:10px;margin-top:8px;cursor:pointer;font-weight:600;animation:chatpulse 1s ease-in-out 3}
+.chatbar small{display:block;font-weight:400;opacity:.92;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@keyframes chatpulse{50%{transform:scale(1.02);box-shadow:0 0 0 4px var(--accent-weak)}}
+.msgs{display:flex;flex-direction:column;gap:8px;min-height:120px;max-height:58vh;overflow-y:auto;padding:4px 2px}
+.msg{max-width:85%;padding:8px 12px;border-radius:14px 14px 14px 4px;background:var(--bg);border:1px solid var(--line);white-space:pre-wrap;word-break:break-word;align-self:flex-start}
+.msg.me{align-self:flex-end;border-radius:14px 14px 4px 14px;background:var(--accent-weak);border-color:#b9cdf0}
+.msg .by{font-size:12px;font-weight:600;color:var(--ink2);margin-bottom:2px}
+.msg small{display:block;color:var(--muted);font-size:12px;margin-top:3px;text-align:right}
+.chatit .badge{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;background:var(--crit);color:#fff;font-size:12px;text-align:center}
+.chatin{display:flex;gap:8px;align-items:flex-end}.chatin textarea{flex:1;min-height:46px;resize:vertical}
 .help code{font-family:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:1px 6px;white-space:nowrap}
 </style>
 </head>
@@ -161,6 +172,7 @@ a{color:var(--accent)}
     <div class="row" style="gap:6px;justify-content:flex-end"><a class="chip sitechip" data-site href="https://nakhonlamduangames.sskru.ac.th/" target="_blank" rel="noopener">🌐 ผลการแข่งขัน</a><span class="chip demo" id="demoChip" hidden>โหมดทดสอบ</span><span class="chip" id="dateChip"></span></div>
   </div>
   <div id="actBar" class="actbar" hidden></div>
+  <div id="chatBar" class="chatbar" hidden role="alert"></div>
   <nav id="tabs"></nav>
 </header>
 <main id="app"><div class="center-msg"><div class="spin"></div>กำลังเปิดระบบ…</div></main>
@@ -241,7 +253,7 @@ function barOn(){
 let idToken = null;
 async function api(action, body={}, opts={}){
   const msg = opts.busy !== undefined ? opts.busy : BUSY_MSG[action];
-  const done = msg ? busyOn(msg) : barOn();
+  const done = msg ? busyOn(msg) : opts.quiet ? ()=>{} : barOn(); // quiet = เช็กเบื้องหลัง (แชต) ไม่ขึ้นแถบโหลด
   try{ return await apiCall(action, body, opts, msg); } finally { done(); }
 }
 async function apiCall(action, body, opts, msg){
@@ -318,27 +330,31 @@ function route(){
     $('#actExit').onclick = () => setAct(null);
     $('#actSwap').onclick = () => setAct(S.act.role==='center' ? {role:'field', group:S.act.last||'ก'} : {role:'center', group:'', last:S.act.group});
   }
-  $('#who').innerHTML = `${esc(me.code==='ADMIN' ? 'ผู้ดูแลระบบ' : me.code==='VIEWER' ? me.name : me.code+' · '+me.name)}<small>${{field:'ภาคสนาม'+(me.group?' กลุ่ม '+me.group:''),center:'ศูนย์ป้อนข้อมูล'+(me.group?' กลุ่ม '+me.group:''),admin:'ผู้ดูแล',viewer:'เจ้าหน้าที่ · ดูอย่างเดียว'}[me.role]||''}${me.sub?` · <b style="color:var(--warn-ink)">วันนี้มาแทน ${esc(me.sub.replacesName)}</b>`:''}${me.lineName?' · LINE: '+esc(me.lineName):''}</small>`;
+  $('#who').innerHTML = `${esc(me.code==='ADMIN' ? 'ผู้ดูแลระบบ' : me.code==='VIEWER' ? me.name : me.code+' · '+me.name)}<small>${{field:'ภาคสนาม'+(me.group?' กลุ่ม '+me.group:''),center:'ศูนย์ป้อนข้อมูล'+(me.group?' กลุ่ม '+me.group:''),admin:'ผู้ดูแล',viewer:'เจ้าหน้าที่'}[me.role]||''}${me.sub?` · <b style="color:var(--warn-ink)">วันนี้มาแทน ${esc(me.sub.replacesName)}</b>`:''}${me.lineName?' · LINE: '+esc(me.lineName):''}</small>`;
   $('#dateChip').textContent = thDate(S.today);
   $('#demoChip').hidden = !S.demo;
   // ภาคสนาม/ศูนย์เห็นเฉพาะหน้าของตัวเอง เรียงตามลำดับงานพร้อมเลขขั้น · ขั้นที่ทำแล้วขึ้น ✓
   // โหมดดูในมุมผู้ใช้: ผู้ดูแลเช็กอินได้จุดเดียว → ✓ เฉพาะเมื่อจุดตรงกับฝั่งที่กำลังดู
   const atCenter = S.checkin && S.checkin.sport === 'ศูนย์ป้อนข้อมูล';
   const ok1 = S.checkin && (!S.act || (S.act.role==='center') === atCenter) ? ' ✓' : '';
-  const tabs = {
-    field:  [['checkin','① เช็กอิน'+ok1],['submit','② ส่งผล'],['mine','③ ติดตามผล'],['help','❓ วิธีใช้']],
+  let tabs = {
+    field:  [['checkin','① เช็กอิน'+ok1],['submit','② ส่งผล'],['mine','③ ติดตามผล'],['chat','💬 แชต'],['help','❓ วิธีใช้']],
     center: [['checkin','① เข้าศูนย์'+ok1],['queue','② คิวรับผล'],['help','❓ วิธีใช้']],
-    admin:  [['queue','คิวรับผล'],['dash','ภาพรวม'],['attend','การมาทำงาน'],['admin','ผู้ดูแล'],['submit','ส่งผล'],['help','❓ วิธีใช้']],
-    viewer: [['dash','ภาพรวม'],['attend','การมาทำงาน'],['help','❓ วิธีใช้']],
+    admin:  [['queue','คิวรับผล'],['dash','ภาพรวม'],['attend','การมาทำงาน'],['chat','💬 แชต นศ.'],['admin','ผู้ดูแล'],['submit','ส่งผล'],['help','❓ วิธีใช้']],
+    viewer: [['dash','ภาพรวม'],['attend','การมาทำงาน'],['chat','💬 แชต นศ.'],['help','❓ วิธีใช้']],
   }[R()] || [['help','❓ วิธีใช้']];
+  if (S.chatOff) tabs = tabs.filter(t => t[0] !== 'chat'); // ผู้ดูแลปิดแชต (Config CHAT_ENABLED=false)
   const want = qs.get('tab');
   const first = R()==='field' ? (S.checkin || S.onDuty===false ?'submit':'checkin') : R()==='center' ? (S.checkin?'queue':'checkin') : tabs[0][0];
   if (!S.tab || !tabs.some(t=>t[0]===S.tab)) S.tab = tabs.some(t=>t[0]===want) ? want : first;
-  $('#tabs').innerHTML = tabs.map(([k,l])=>`<button data-k="${k}" class="${k===S.tab?'on':''}">${l}${k==='queue'?'<span class="badge" id="qBadge" hidden></span>':''}${k==='mine'?'<span class="badge" id="mBadge" hidden></span>':''}</button>`).join('');
+  $('#tabs').innerHTML = tabs.map(([k,l])=>`<button data-k="${k}" class="${k===S.tab?'on':''}">${l}${k==='queue'?'<span class="badge" id="qBadge" hidden></span>':''}${k==='mine'?'<span class="badge" id="mBadge" hidden></span>':''}${k==='chat'?'<span class="badge" id="cBadge" hidden></span>':''}</button>`).join('');
   $('#tabs').onclick = e => { const b=e.target.closest('button'); if(b){ S.tab=b.dataset.k; route(); } };
   clearTimers();
   $('#app').onclick = null;
-  ({submit:viewSubmit, checkin:viewCheckin, mine:viewMine, queue:viewQueue, dash:viewDash, attend:viewAttend, admin:viewAdmin, help:viewHelp})[S.tab]();
+  S.chatRefresh = null;
+  $('#chatBar').hidden = true;
+  chatLoop(); if (chatOn() || S.chatOff){ if (Date.now() - (S.chatAt||0) > 8000) pollChat(); else showChatPoll(); }
+  ({submit:viewSubmit, checkin:viewCheckin, mine:viewMine, queue:viewQueue, dash:viewDash, attend:viewAttend, admin:viewAdmin, help:viewHelp, chat:viewChat})[S.tab]();
 }
 function go(tab){ S.tab = tab; route(); window.scrollTo(0,0); }
 // เปิด/ปิดโหมดดูในมุมผู้ใช้ (ผู้ดูแล) · ล้างข้อมูลที่จำไว้ของมุมเดิม แล้วถามสถานะเช็กอินใหม่
@@ -1124,6 +1140,8 @@ const HELP = {
   field: ['ภาคสนาม', `
     <h3>ก่อนวันงาน: ลงทะเบียน (ทำครั้งเดียว)</h3>
     <ol><li>เปิดลิงก์ระบบในแอป LINE</li><li>ใส่รหัสนักศึกษา + เบอร์โทร 4 ตัวท้าย แล้วกดยืนยัน</li><li>ถ้าขึ้น "รอผู้ดูแลอนุมัติ" ให้แจ้งผู้ดูแล</li></ol>
+    <h3>💬 แชตกับเจ้าหน้าที่</h3>
+    <ul><li>เจ้าหน้าที่ฝ่ายประมวลผลจะสั่งงาน/สอบถามทางแท็บ <b>💬 แชต</b> แทนการโทร · <b>เปิดแอปค้างไว้ระหว่างเวร</b> มีข้อความใหม่โทรศัพท์จะสั่นและขึ้นแถบสีน้ำเงินด้านบน</li><li>ตอบเร็วด้วยปุ่ม "รับทราบ" "อยู่ที่สนามแล้ว" "กำลังส่งผล" หรือพิมพ์เองก็ได้ · เจ้าหน้าที่เห็นว่าอ่านแล้วหรือยัง</li><li>รายการที่ศูนย์ตีกลับ ยังดูที่ ③ ติดตามผล เหมือนเดิม</li></ul>
     <h3>① เช็กอิน — เมื่อไปถึงสนาม</h3>
     <ul><li>แท็บ ① → เลือกชนิดกีฬาที่คุณประจำ (กีฬาของกลุ่มคุณอยู่ด้านบน)</li><li>ย้ายสนาม → กลับมาแท็บ ① แล้วเลือกกีฬาใหม่</li></ul>
     <h3>② ส่งผลเข้าศูนย์ — เลือก "ส่งอะไร" ทุกครั้ง</h3>
@@ -1173,6 +1191,8 @@ const HELP = {
     <h3>จบงานวันนี้</h3><ol><li>ป้อนหรือคืนคิวรายการที่รับไว้ให้หมด</li><li>รับฟอร์มกระดาษจากภาคสนาม ตรวจว่ามีเลขรับเรื่องครบ</li><li>หน้า ① กด "เลิกงาน"</li></ol>`],
   viewer: ['เจ้าหน้าที่', `
     <h3>ขอสิทธิ์ (ครั้งเดียว)</h3><ol><li>เปิดลิงก์ระบบในแอป LINE</li><li>การ์ด "สำหรับเจ้าหน้าที่ / ผู้ควบคุมงาน" → พิมพ์ชื่อ-ตำแหน่ง → "ขอสิทธิ์ดูภาพรวม"</li><li>รอผู้ดูแลอนุมัติ แล้วกด "ตรวจสอบอีกครั้ง"</li></ol>
+    <h3>💬 แชต นศ.ภาคสนาม</h3>
+    <ul><li>แท็บ <b>💬 แชต นศ.</b> → เลือก นศ. (เห็นว่าตอนนี้อยู่สนามไหน + ปุ่มโทร) แล้วพิมพ์ หรือกดข้อความสำเร็จรูปแล้วแก้ก่อนส่ง</li><li>ส่งถึงทุกคนของชนิดกีฬา: ช่อง "📣 ส่งถึงทุกคนในชนิดกีฬา…" = นศ. ที่ประจำกีฬานั้นวันนี้ + ที่เช็กอินอยู่ที่นั่น</li><li>นศ. ตอบกลับ → ตัวเลขแดงที่แท็บ 💬 · ข้อความของเราขึ้น "อ่านแล้ว" เมื่อ นศ. เปิดอ่าน · เจ้าหน้าที่ทุกคนเห็นแชตเดียวกัน</li><li>นศ. เห็นข้อความเฉพาะตอนเปิดแอปอยู่ ถ้าด่วนและยังไม่อ่านให้โทร</li></ul>
     <h3>อ่านหน้าภาพรวม</h3>
     <ul><li>ตัวเลขด้านบน: ชนิดกีฬาที่ยังรอผล, ผลค้าง, รายการที่รอศูนย์รับ / กำลังป้อน / ป้อนแล้ว, จำนวนผู้ช่วยงานที่เช็กอิน</li>
       <li>แถบความคืบหน้า: <span class="dot" style="background:var(--good)"></span>ป้อน กกท. แล้ว <span class="dot" style="background:var(--warn)"></span>ส่งแล้วรอป้อน <span class="dot" style="background:var(--line)"></span>ยังไม่ส่ง</li>
@@ -1201,6 +1221,167 @@ const HELP = {
       <li>เมื่อระบบกลับมาและภาคสนามส่งย้อนหลัง: กด "รับ" → "ป้อน กกท. แล้ว" ได้เลย <b>ไม่ต้องป้อน กกท. ซ้ำ</b></li></ol>
     <h3>สำรองสุดท้าย</h3><p>ฟอร์มกระดาษตัวจริงคือหลักฐานหลักเสมอ ถ้าเน็ตล่มทั้งสนาม ให้ส่งฟอร์มกระดาษเข้าศูนย์ทุกครั้งที่มีคนเดินไปศูนย์</p>`]
 };
+/* ---------- แชตเจ้าหน้าที่ ↔ ภาคสนาม ---------- */
+// แจ้งเตือนเฉพาะในแอป: เช็กทุก 20 วิ (เฉพาะตอนเปิดหน้าจออยู่) · ภาคสนามมีแถบสีน้ำเงินใต้หัวจอทุกแท็บ + สั่น
+// การตีกลับรายการยังอยู่ที่ ③ ติดตามผล (คนละช่องทางกับแชต)
+const CHAT_QUICK_FIELD = ['รับทราบ', 'อยู่ที่สนามแล้ว', 'กำลังส่งผล', 'ยังแข่งไม่จบ', 'ขอให้โทรกลับ'];
+const CHAT_QUICK_STAFF = ['ตอนนี้อยู่ที่สนามไหม', 'ส่งผลคู่ล่าสุดด้วย', 'อัปเดตคะแนนระหว่างแข่งด้วย', 'ขอรูปรายชื่อนักกีฬา', 'ช่วยโทรกลับด่วน'];
+const chatOn = () => !S.chatOff && ['field','viewer','admin'].includes(R());
+// รอบเช็กข้อความ: ความถี่ตาม Config CHAT_POLL_SEC (server ส่งมากับ chatPoll) · ไม่เช็กตอนพับจอ/สลับแอป
+function chatLoop(){
+  clearTimeout(S.chatT);
+  if (!S.me || !['field','viewer','admin'].includes(R())) return;
+  S.chatT = setTimeout(async () => { if (!document.hidden) await pollChat(); chatLoop(); }, (S.chatEvery || 30) * 1000);
+}
+async function pollChat(){
+  if (!['field','viewer','admin'].includes(R())) return;
+  S.chatAt = Date.now();
+  let d; try{ d = await api('chatPoll', {}, {quiet:true, retries:0}); }catch(e){ return; }
+  if (d.every) S.chatEvery = d.every;
+  const wasOff = !!S.chatOff; S.chatOff = !!d.off;
+  if (wasOff !== S.chatOff){ if (S.tab === 'chat') S.tab = null; S.chatPoll = null; return route(); } // เปิด/ปิดแชตจาก Config → วาดแท็บใหม่
+  if (d.off) return;
+  const prev = S.chatPoll; S.chatPoll = d;
+  showChatPoll();
+  if (d.unread > (prev ? prev.unread : 0)){
+    try{ navigator.vibrate && navigator.vibrate([200,100,200]); }catch(_){}
+    if (S.tab !== 'chat') toast(d.side==='field' ? '💬 มีข้อความจากเจ้าหน้าที่' : '💬 มีข้อความใหม่จาก นศ.', 4000);
+  }
+  if (S.tab==='chat' && S.chatRefresh && prev && JSON.stringify(prev) !== JSON.stringify(d)) S.chatRefresh();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me && chatOn() && Date.now() - (S.chatAt||0) > 10000) pollChat(); });
+function showChatPoll(){
+  const d = S.chatPoll; if (!d) return;
+  const b = $('#cBadge'); if (b){ b.hidden = !d.unread; b.textContent = d.unread; }
+  const bar = $('#chatBar');
+  bar.hidden = !(d.side==='field' && d.unread && S.tab!=='chat');
+  if (!bar.hidden){
+    bar.innerHTML = `<span style="font-size:22px">💬</span><div style="flex:1;min-width:0">ข้อความใหม่จากเจ้าหน้าที่ ${d.unread>1?d.unread+' ข้อความ':''}<small>${d.last?esc(d.last.fromName)+': '+esc(d.last.text):''}</small></div><span style="white-space:nowrap">เปิดอ่าน ›</span>`;
+    bar.onclick = () => go('chat');
+  }
+}
+function msgHtml(m, mineDir){
+  const me = m.dir === mineDir;
+  const read = me ? (m.readAt ? ` · อ่านแล้ว ${hm(m.readAt)}` : ' · ยังไม่อ่าน') : '';
+  return `<div class="msg ${me?'me':''}">${!me||mineDir==='out'?`<div class="by">${esc(m.fromName)}${m.sport?` <span class="tag">📣 ทั้ง ${esc(m.sport)}</span>`:''}</div>`:''}${esc(m.text)}<small>${m.at.slice(0,10)!==S.today?shortTh(m.at.slice(0,10))+' ':''}${hm(m.at)}${read}</small></div>`;
+}
+function renderMsgs(box, t, mineDir){
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  box.innerHTML = t.messages.length ? t.messages.map(m=>msgHtml(m, mineDir)).join('') : `<div class="muted small" style="text-align:center;padding:20px">ยังไม่มีข้อความ</div>`;
+  if (atBottom || !box.dataset.seen){ box.scrollTop = box.scrollHeight; box.dataset.seen = 1; }
+}
+// ส่งข้อความ: clientKey เดิมเมื่อส่งข้อความเดิมซ้ำ (เน็ตหลุดแล้วกดใหม่ไม่เบิ้ล)
+async function sendChat(body){
+  const sig = JSON.stringify(body);
+  if (!S.chatKey || S.chatKey.sig !== sig) S.chatKey = {sig, key: uuid()};
+  const r = await api('chatSend', Object.assign({clientKey: S.chatKey.key}, body), {busy:'กำลังส่งข้อความ…'});
+  S.chatKey = null;
+  return r;
+}
+function viewChat(){ return R()==='field' ? viewChatField() : viewChatStaff(); }
+async function viewChatField(){
+  $('#app').innerHTML = `<div class="card" style="max-width:640px;margin:0 auto">
+    <h2>💬 แชตกับเจ้าหน้าที่</h2>
+    <p class="small muted" style="margin-top:-4px">เจ้าหน้าที่สั่งงาน/สอบถามทางนี้ · <b>เปิดแอปค้างไว้ระหว่างเวร</b> มีข้อความใหม่จะสั่นและขึ้นแถบสีน้ำเงิน · รายการถูกตีกลับดูที่ ③ ติดตามผล</p>
+    <div class="msgs" id="msgs"><div class="center-msg"><div class="spin"></div></div></div>
+    <div class="row" style="margin:10px 0 8px" id="quick">${CHAT_QUICK_FIELD.map(q=>`<button class="btn sm" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+    <div class="chatin"><textarea id="ctext" rows="2" maxlength="500" placeholder="พิมพ์ตอบเจ้าหน้าที่…"></textarea><button class="btn pri" id="csend">ส่ง</button></div>
+  </div>`;
+  const box = $('#msgs');
+  const load_ = async () => {
+    const t = await api('chatThread', {}, {quiet:true}).catch(e=>{ toast(e.message); return null; });
+    if (!t || S.tab!=='chat') return;
+    renderMsgs(box, t, 'in');
+    if (S.chatPoll && S.chatPoll.unread){ S.chatPoll.unread = 0; showChatPoll(); }
+  };
+  const send = async text => {
+    if (!text.trim()) return toast('พิมพ์ข้อความก่อน');
+    try{ await sendChat({text}); $('#ctext').value = ''; toast('ส่งแล้ว'); load_(); }catch(e){ toast(e.message, 4000); }
+  };
+  $('#quick').onclick = e => { const b=e.target.closest('[data-q]'); if(b) send(b.dataset.q); };
+  $('#csend').onclick = () => send($('#ctext').value);
+  S.chatRefresh = load_;
+  every(30000, load_);
+  load_();
+}
+async function viewChatStaff(){
+  $('#app').innerHTML = `<div class="split"><div class="card" id="cList"><div class="center-msg"><div class="spin"></div></div></div><div class="card" id="cPane"></div></div>`;
+  const narrow = () => matchMedia('(max-width:899px)').matches;
+  let ib = null, q = '', onlyMsg = false, thread = null;
+  const sel = () => S.chatSel || null; // {code} หรือ {sport}
+  const stTxt = {post:'🟢', away:'🟠', left:'⚪ ออกแล้ว', absent:'⚪ ยังไม่เช็กอิน', off:'⚪ ไม่มีเวรวันนี้'};
+  const drawList = () => {
+    const box = $('#cList'); if (!box || !ib) return;
+    const s = sel();
+    box.hidden = !!(s && narrow());
+    const kw = q.trim().toLowerCase();
+    const rows = ib.threads.filter(p => (!onlyMsg || p.chat) && (!kw || [p.code,p.name,p.now,(p.posts||[]).join(' ')].join(' ').toLowerCase().includes(kw)))
+      .sort((a,b)=> ((b.chat&&b.chat.unreadIn)||0) - ((a.chat&&a.chat.unreadIn)||0) || String(b.chat&&b.chat.last&&b.chat.last.at||'').localeCompare(String(a.chat&&a.chat.last&&a.chat.last.at||'')) || a.code.localeCompare(b.code));
+    box.innerHTML = `<h2>💬 แชต นศ.ภาคสนาม</h2>
+      <select id="cSport" style="margin-bottom:8px"><option value="">📣 ส่งถึงทุกคนในชนิดกีฬา…</option>${ib.sports.map(x=>`<option value="${esc(x.sport)}" ${s&&s.sport===x.sport?'selected':''}>${esc(x.sport)} (${x.n} คน)</option>`).join('')}</select>
+      <div class="row" style="align-items:center;margin-bottom:6px"><input type="text" id="cQ" placeholder="ค้นหา รหัส / ชื่อ / ชนิดกีฬา" value="${esc(q)}" style="flex:1;min-width:140px"><label class="small" style="white-space:nowrap"><input type="checkbox" id="cOnly" ${onlyMsg?'checked':''}> เฉพาะที่เคยคุย</label></div>
+      <div class="list">${rows.map(p=>{ const c=p.chat||{}; return `<div class="item chatit ${s&&s.code===p.code?'sel':''}" data-c="${esc(p.code)}"><div class="grow"><div class="t">${esc(p.code)} ${esc(p.name)} ${c.unreadIn?`<span class="badge">${c.unreadIn}</span>`:''}</div>
+        <div class="m">${p.now?`${stTxt[p.status]||''} 📍 ${esc(p.now)}`:esc(stTxt[p.status]||'')}${(p.posts||[]).length&&p.status!=='post'?` · ประจำ ${esc(p.posts.join(', '))}`:''}</div>
+        ${c.last?`<div class="m muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.last.dir==='in'?'💬 ':'↪ '}${esc(c.last.text)} · ${hm(c.last.at)}</div>`:''}</div></div>`; }).join('') || '<div class="muted small" style="padding:12px">ไม่พบ</div>'}</div>`;
+    $('#cQ').oninput = e => { q = e.target.value; const pos = e.target.selectionStart; drawList(); const i=$('#cQ'); i.focus(); i.setSelectionRange(pos,pos); };
+    $('#cOnly').onchange = e => { onlyMsg = e.target.checked; drawList(); };
+    $('#cSport').onchange = e => { S.chatSel = e.target.value ? {sport:e.target.value} : null; thread = null; drawList(); drawPane(); };
+    box.querySelector('.list').onclick = e => { const it=e.target.closest('[data-c]'); if(it){ S.chatSel = {code: it.dataset.c}; thread = null; drawList(); drawPane(); loadThread(); } };
+  };
+  const compose = (ph) => `<div class="row" style="margin:10px 0 8px" id="tpl">${CHAT_QUICK_STAFF.map(t=>`<button class="btn sm" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+    <div class="chatin"><textarea id="ctext" rows="2" maxlength="500" placeholder="${esc(ph)}"></textarea><button class="btn pri" id="csend">ส่ง</button></div>`;
+  const drawPane = () => {
+    const pane = $('#cPane'); const s = sel();
+    pane.hidden = !s && narrow();
+    if (!s){ pane.innerHTML = `<div class="muted" style="padding:30px 10px;text-align:center">เลือก นศ. จากรายชื่อ หรือเลือกชนิดกีฬาเพื่อส่งถึงทุกคนที่ประจำ/อยู่ที่สนามนั้น<br><span class="small">ข้อความใหม่จาก นศ. ขึ้นตัวเลขแดงที่แท็บ 💬</span></div>`; return; }
+    const back = narrow() ? `<button class="btn sm" id="cBack" style="margin-bottom:8px">‹ รายชื่อ</button>` : '';
+    if (s.sport){
+      const n = (ib.sports.find(x=>x.sport===s.sport)||{}).n || 0;
+      pane.innerHTML = `${back}<h2>📣 ส่งถึงทุกคน · ${esc(s.sport)}</h2><p class="small muted">${n} คน: นศ. ที่ประจำชนิดกีฬานี้วันนี้ + ที่เช็กอินอยู่ที่สนามนี้ · ข้อความเข้าแชตของแต่ละคน (ตอบกลับจะขึ้นในห้องของคนนั้น)</p>${compose('ข้อความถึงทุกคนที่ '+s.sport)}`;
+    } else {
+      const p = ib.threads.find(x=>x.code===s.code) || {code:s.code, name:''};
+      const ph = (thread && thread.phone) || p.phone;
+      pane.innerHTML = `${back}<div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2 style="margin:0">${esc(p.code)} ${esc(p.name)}</h2>
+        <div class="small muted">${p.now?'📍 อยู่ที่ '+esc(p.now):esc(stTxt[p.status]||'')}${(p.posts||[]).length?' · ประจำ '+esc(p.posts.join(', ')):''}</div></div>
+        ${ph?`<a class="btn sm" style="flex:0 0 auto;text-decoration:none" href="tel:${esc(ph)}">📞 โทร ${esc(ph)}</a>`:''}</div>
+        <div class="msgs" id="msgs" style="margin-top:10px">${thread?'':'<div class="center-msg"><div class="spin"></div></div>'}</div>${compose('ข้อความถึง '+p.code)}`;
+      if (thread) renderMsgs($('#msgs'), thread, 'out');
+    }
+    if ($('#cBack')) $('#cBack').onclick = () => { S.chatSel = null; thread = null; drawList(); drawPane(); };
+    $('#tpl').onclick = e => { const b=e.target.closest('[data-t]'); if(b){ const t=$('#ctext'); t.value = b.dataset.t; t.focus(); } };
+    $('#csend').onclick = async () => {
+      const text = $('#ctext').value; if (!text.trim()) return toast('พิมพ์ข้อความก่อน');
+      const s2 = sel();
+      try{
+        const r = await sendChat(s2.sport ? {sport:s2.sport, text} : {to:[s2.code], text});
+        $('#ctext').value = '';
+        toast(s2.sport ? `ส่งแล้ว ${r.sent} คน` : 'ส่งแล้ว');
+        if (s2.code) loadThread(); else loadInbox();
+      }catch(e){ toast(e.message, 4000); }
+    };
+  };
+  const loadThread = async () => {
+    const s = sel(); if (!s || !s.code) return;
+    const t = await api('chatThread', {code:s.code}, {quiet:true}).catch(e=>{ toast(e.message); return null; });
+    if (!t || S.tab!=='chat' || !sel() || sel().code !== t.code) return;
+    const first = !thread; thread = t;
+    if (first) drawPane(); else renderMsgs($('#msgs'), t, 'out');
+    const p = ib && ib.threads.find(x=>x.code===t.code);
+    if (p && p.chat && p.chat.unreadIn){ p.chat.unreadIn = 0; drawList(); pollChat(); }
+  };
+  const loadInbox = async () => {
+    const d = await api('chatInbox', {}, {quiet:!!ib}).catch(e=>{ $('#cList').innerHTML = `<div class="err">${esc(e.message)}</div>`; return null; });
+    if (!d || S.tab!=='chat') return;
+    ib = d; drawList();
+    if (!$('#cPane').innerHTML || !thread) drawPane();
+  };
+  S.chatRefresh = () => { loadInbox(); loadThread(); };
+  every(60000, S.chatRefresh);
+  window.onresize = () => { if (S.tab==='chat' && ib){ drawList(); $('#cPane').hidden = !sel() && narrow(); } };
+  await loadInbox();
+  loadThread();
+}
+
 function viewHelp(unbound){
   const role = unbound ? 'field' : R() || 'field';
   const keys = ['field','center','viewer'].concat(role==='admin'?['admin']:[]).concat(['backup']);
