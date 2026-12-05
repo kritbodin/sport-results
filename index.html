@@ -49,6 +49,12 @@ input[type=text],input[type=number],input[type=tel],input[type=date],select,text
 .pill small{display:block;color:var(--muted);font-size:12px}
 .pill.on{border-color:var(--accent);background:var(--accent-weak);box-shadow:inset 0 0 0 1px var(--accent)}
 .pill.done{opacity:.55}
+.pill.live{border-color:var(--crit);box-shadow:inset 3px 0 0 var(--crit)}
+.livebtn{background:var(--crit-ink);border-color:var(--crit-ink);color:#fff;font-size:17px;min-height:52px;margin-top:10px}
+.livebox{border-radius:10px;padding:10px 12px;margin-top:10px;font-size:15px}
+.livebox.on{background:var(--crit-weak);border:1px solid var(--crit);color:var(--crit-ink)}
+.livebox.done{background:var(--good-weak);border:1px solid var(--good);color:var(--good-ink)}
+.tag.live{background:var(--crit-weak);border-color:var(--crit);color:var(--crit-ink);font-weight:600}
 .pill:disabled{cursor:not-allowed}
 .muted{color:var(--muted)}
 .small{font-size:13px}
@@ -237,7 +243,7 @@ function load(k){ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ re
 const BUSY_MSG = {submit:'กำลังส่งผล…', resubmit:'กำลังส่งรูปใหม่…', checkin:'กำลังเช็กอิน…', checkout:'กำลังบันทึกเวลาเลิกงาน…',
   claim:'กำลังรับรายการ…', release:'กำลังคืนคิว…', entered:'กำลังบันทึก…', verify:'กำลังบันทึก…', returnSub:'กำลังตีกลับ…',
   closeSport:'กำลังบันทึก…', bind:'กำลังลงทะเบียน…', adminApprove:'กำลังอนุมัติ…', adminUnbind:'กำลังบันทึก…',
-  adminClearTests:'กำลังลบรายการทดสอบ…', adminTestDay:'กำลังบันทึก…', adminSubstitute:'กำลังบันทึก…'};
+  adminClearTests:'กำลังลบรายการทดสอบ…', adminTestDay:'กำลังบันทึก…', adminSubstitute:'กำลังบันทึก…', matchLive:'กำลังบันทึก…'};
 let busyN = 0, barN = 0, busyTimer = null;
 function busyOn(msg){
   busyN++; $('#busyMsg').textContent = msg;
@@ -470,9 +476,10 @@ function renderSubmit(showOther){
       ms.length ? (()=>{ const pre = ms.some(m=>!/^\d+$/.test(String(m.matchNo)));
         const court = v => { const c = String(v||'').match(/สนาม\s*(\d)$/); return c ? ' · สนาม '+c[1] : ''; };
         return `${pre?`<div class="hint" style="margin-bottom:8px">กีฬานี้เลขคู่แยกชาย/หญิง: <b>ช</b> = ชาย, <b>ญ</b> = หญิง เช่น ช3, ญ1 ให้ตรงกับฟอร์ม</div>`:''}
-        <div class="pills" id="matches">${ms.map(m=>`<button class="pill ${String(dr.matchNo)===String(m.matchNo)?'on':''} ${m.submittedId?'done':''}" data-m="${esc(m.matchNo)}">คู่ที่ ${esc(m.matchNo)}<small>${esc(m.startTime||'')}${court(m.venue)}${m.updates?' · อัปเดต '+m.updates+' ครั้ง':''}${m.submittedId?' · ผลสุดท้าย '+m.submittedId:''}</small></button>`).join('')}</div>
+        <div class="pills" id="matches">${ms.map(m=>`<button class="pill ${String(dr.matchNo)===String(m.matchNo)?'on':''} ${m.submittedId?'done':''} ${m.live?'live':''}" data-m="${esc(m.matchNo)}">คู่ที่ ${esc(m.matchNo)}<small>${m.live?'<b style="color:var(--crit-ink)">🔴 กำลังแข่ง</b> · ':''}${esc(m.startTime||'')}${court(m.venue)}${m.updates?' · อัปเดต '+m.updates+' ครั้ง':''}${m.submittedId?' · ผลสุดท้าย '+m.submittedId:''}</small></button>`).join('')}</div>
         <details style="margin-top:8px"><summary class="small muted">ไม่มีคู่ในรายการ / พิมพ์เอง</summary><input id="mIn" type="text" inputmode="${pre?'text':'numeric'}" value="${esc(ms.some(m=>String(m.matchNo)===String(dr.matchNo))?'':dr.matchNo)}" placeholder="${pre?'เช่น ช3 หรือ ญ1':'เลขคู่ที่'}" style="margin-top:6px"></details>`; })()
       : `<input id="mIn" type="text" value="${esc(dr.matchNo)}" placeholder="เลขคู่ / รายการ / ฮีท ตามฟอร์ม เช่น 3"><div class="small muted" style="margin-top:4px">กีฬาแบบจัดลำดับ (เช่น กรีฑา) ใส่เลขรายการหรือฮีทตามฟอร์ม</div>`}
+    ${liveBox(dr, ms)}
 
     ${dr.kind==='update' ? `<label class="f">2.4 ป้อนคะแนนล่าสุด</label>${dr.sport && dr.matchNo ? '<div id="scoreBox"></div>' : '<div class="muted small">เลือกชนิดกีฬาและคู่ที่ก่อน</div>'}` : `
     <label class="f">2.4 ${dr.kind==='roster'?'ถ่ายรูปรายชื่อนักกีฬา (ได้หลายรูป)':'ถ่ายรูปฟอร์มที่กรรมการเซ็นแล้ว'}</label>
@@ -498,8 +505,11 @@ function renderSubmit(showOther){
   if ($('#moreSp')) $('#moreSp').onclick = () => renderSubmit(true);
   if ($('#matches')) $('#matches').onclick = e => { const b=e.target.closest('[data-m]'); if(!b) return; dr.matchNo = dr.kind==='roster' && dr.matchNo===b.dataset.m ? '' : b.dataset.m; ensureScore(dr); saveDraft(); renderSubmit(); };
   if ($('#mIn')){ $('#mIn').oninput = e => { dr.matchNo = e.target.value.trim(); saveDraft(); $('#send').disabled = !sendReady(dr); $('#sendHint').textContent = sendHint(dr); };
-    $('#mIn').onchange = () => { if (dr.kind==='update'){ ensureScore(dr); saveDraft(); renderSubmit(); } }; }
+    $('#mIn').onchange = () => { if (dr.kind==='update') ensureScore(dr); saveDraft(); renderSubmit(); }; }
   $('#kinds').onclick = e => { const b=e.target.closest('[data-k]'); if(!b) return; dr.kind=b.dataset.k; ensureScore(dr); saveDraft(); renderSubmit(); };
+  document.querySelectorAll('[data-live]').forEach(b => b.onclick = async () => { await liveOp(dr.sport, dr.matchNo, b.dataset.live); if (S.tab==='submit') renderSubmit(); });
+  document.querySelectorAll('[data-next]').forEach(b => b.onclick = async () => { const n = b.dataset.next;
+    if (!await liveOp(dr.sport, n, 'start')) return; dr.matchNo = n; dr.kind = dr.kind || 'update'; ensureScore(dr); saveDraft(); if (S.tab==='submit') renderSubmit(); });
   if ($('#fixOff')) $('#fixOff').onclick = () => { S.draft = newDraft(); store('draft'); go('mine'); };
   if (dr.kind==='update'){ ensureScore(dr); renderScore(); }
   const add = async e => {
@@ -598,6 +608,46 @@ function photoTips(main){
       <li>ถ่ายแล้ว<b>แตะรูปดูใหญ่</b> ถ้าอ่านตัวเลขไม่ออก ให้ลบแล้วถ่ายใหม่</li></ol></details></div>`;
 }
 
+/* ---------- running: นศ. กดเมื่อคู่เริ่มแข่งจริง → เจ้าหน้าที่เห็นในภาพรวม ---------- */
+function liveState(sport, matchNo){
+  const m = ((S.myDay && S.myDay.matches[sport]) || []).find(x=>String(x.matchNo)===String(matchNo));
+  const o = ((S.myDay && S.myDay.liveOther || {})[sport] || []).find(x=>String(x.matchNo)===String(matchNo));
+  return m || o || {};
+}
+// คู่ถัดไปที่ยังไม่เริ่ม (ตามลำดับในตาราง ถัดจากคู่ after)
+function nextMatch(sport, after){
+  const ms = (S.myDay && S.myDay.matches[sport]) || [];
+  const free = m => !m.submittedId && !m.live && !m.endedAt && String(m.matchNo)!==String(after);
+  const i = ms.findIndex(m=>String(m.matchNo)===String(after));
+  return ms.slice(i+1).find(free) || ms.find(free) || null;
+}
+function liveBox(dr, ms){
+  if (dr.date || !dr.sport || !dr.matchNo || dr.kind==='roster' || !S.myDay || !S.myDay.isToday) return '';
+  const m = liveState(dr.sport, dr.matchNo), n = esc(dr.matchNo), nx = nextMatch(dr.sport, dr.matchNo);
+  const next = nx ? `<button class="btn sm pri" data-next="${esc(nx.matchNo)}">▶️ เริ่มคู่ถัดไป: คู่ ${esc(nx.matchNo)}${nx.startTime?' ('+esc(nx.startTime)+')':''}</button>` : '';
+  if (m.submittedId) return `<div class="livebox done"><b>🏁 คู่ ${n} จบแล้ว</b> · ส่งผลสุดท้ายแล้ว (${esc(m.submittedId)})${next?`<div class="row" style="margin-top:8px">${next}</div>`:''}</div>`;
+  if (m.live) return `<div class="livebox on"><b>🔴 คู่ ${n} กำลังแข่ง</b><div class="small">เริ่ม ${hm(m.startedAt)} น. · เจ้าหน้าที่เห็นในภาพรวมแล้ว</div>
+    <div class="row" style="margin-top:8px"><button class="btn sm" data-live="end">🏁 คู่นี้จบแล้ว</button><button class="btn sm danger" data-live="undo">กดผิด ยกเลิก</button></div></div>`;
+  if (m.endedAt) return `<div class="livebox done"><b>🏁 คู่ ${n} จบแล้ว ${hm(m.endedAt)} น.</b><div class="small">อย่าลืมส่ง 🏁 ผลสุดท้าย (ถ่ายฟอร์มที่กรรมการเซ็น)</div>
+    <div class="row" style="margin-top:8px">${next}<button class="btn sm" data-live="start">ยังไม่จบ แข่งต่อ</button></div></div>`;
+  return `<button class="btn block livebtn" data-live="start">▶️ คู่ ${n} เริ่มแข่งแล้ว</button><div class="small muted" style="margin-top:4px">กดตอนคู่นี้เริ่มแข่งจริง เพื่อให้เจ้าหน้าที่รู้ว่ากำลังแข่ง</div>`;
+}
+async function liveOp(sport, matchNo, op){
+  if (op==='undo' && !await confirmDlg('ยกเลิกสถานะกำลังแข่ง?', `คู่ ${esc(matchNo)} จะกลับเป็น "ยังไม่เริ่ม"`, 'ยกเลิกสถานะ', 'ไม่ใช่')) return false;
+  try{
+    const r = await api('matchLive', {sport, matchNo, op});
+    const m = ((S.myDay && S.myDay.matches[sport]) || []).find(x=>String(x.matchNo)===String(r.matchNo) || String(x.matchNo)===String(matchNo));
+    const st = {live:r.live, startedAt:r.startedAt, endedAt:r.endedAt};
+    if (m) Object.assign(m, st);
+    else if (S.myDay){ // คู่ที่พิมพ์เลขเอง
+      const lo = (S.myDay.liveOther = S.myDay.liveOther || {}), list = (lo[sport] = lo[sport] || []);
+      const x = list.find(y=>String(y.matchNo)===String(matchNo)); if (x) Object.assign(x, st); else list.push(Object.assign({matchNo}, st));
+    }
+    toast(op==='start' ? '🔴 คู่ '+matchNo+' กำลังแข่ง' : op==='end' ? '🏁 คู่ '+matchNo+' จบแล้ว อย่าลืมส่งผลสุดท้าย' : 'ยกเลิกแล้ว');
+    return true;
+  }catch(e){ toast(e.message); return false; }
+}
+
 async function doSubmit(force){
   const dr = S.draft, btn = $('#send');
   btn.disabled = true; btn.textContent = 'กำลังส่ง… อย่าปิดหน้านี้';
@@ -610,6 +660,7 @@ async function doSubmit(force){
       ? await api('resubmit', {id:dr.resubmitId, score}, {retries:3})   // แก้คะแนนรายการที่ถูกตีกลับ
       : await api('submit', {clientKey:dr.clientKey, kind:dr.kind, date:dr.date||undefined, sport:dr.sport, matchNo:dr.matchNo, photos:upd?[]:dr.photos, score, forceDuplicate:force}, {retries:3});
     const s = r.submission;
+    const nx = s.kind==='result' && !dr.date && S.myDay && S.myDay.isToday ? nextMatch(s.sport, s.matchNo) : null;
     S.draft = newDraft(); store('draft'); S.myDayAt = 0; S.mine = null;
     // ส่งต่อคู่เดิมได้ทันที (ระหว่างแข่ง: เติมคะแนนล่าสุดไว้ให้กดเพิ่ม)
     const again = {kind:s.kind, sport:s.sport, matchNo:s.kind==='update'?s.matchNo:'', date:dr.date, score: s.kind==='update' && s.score ? Object.assign(JSON.parse(JSON.stringify(s.score)), {_for:s.sport+'|'+s.matchNo}) : null};
@@ -619,9 +670,12 @@ async function doSubmit(force){
       ${s.kind==='roster'?`<div class="hint" style="text-align:left">เก็บรูปรายชื่อแล้ว ศูนย์ใช้ดูชื่อ/เบอร์ผู้เล่นตอนป้อนผล · ถ้ามีรายชื่ออีกให้กด "ส่งรายการถัดไป"</div>`:''}
       ${s.kind==='result'?`<div class="hint" style="text-align:left">เขียนเลข <b>${esc(s.id)}</b> ที่มุมขวาบนของฟอร์มกระดาษ แล้วเก็บต้นฉบับส่งศูนย์ตอนเลิกงาน</div>`:''}
       <dl class="kv" style="text-align:left"><dt>ประเภท</dt><dd>${kindTag(s.kind)}</dd>${s.score?`<dt>คะแนน</dt><dd><b>${esc(scoreText(s.score))}</b></dd>`:''}${s.late?`<dt>วันที่แข่ง</dt><dd><b>${thDate(s.date)}</b> (ส่งย้อนหลัง)</dd>`:''}<dt>ชนิดกีฬา</dt><dd>${esc(s.sport)}</dd>${s.matchNo?`<dt>คู่ที่</dt><dd>${esc(s.matchNo)}</dd>`:''}<dt>เวลา</dt><dd>${hm(s.submittedAt)} น.</dd>${s.duplicateOf?`<dt>หมายเหตุ</dt><dd>ส่งซ้ำกับ ${esc(s.duplicateOf)}</dd>`:''}</dl>
+      ${nx?`<button class="btn block livebtn" id="startNext">▶️ เริ่มคู่ถัดไป: คู่ ${esc(nx.matchNo)}${nx.startTime?' ('+esc(nx.startTime)+')':''}</button><div class="small muted" style="margin:4px 0 10px">กดเมื่อคู่ถัดไปเริ่มแข่งจริง</div>`:''}
       <div class="row">${s.kind==='update'?`<button class="btn pri" id="againSame">🔴 ส่งอัปเดตคู่ ${esc(s.matchNo)} อีก</button>`:''}<button class="btn ${s.kind==='update'?'':'pri'}" id="again">② ส่งรายการถัดไป</button><button class="btn" onclick="go('mine')">③ ดูสถานะ</button></div></div>`;
     $('#again').onclick = () => { S.draft = newDraft({sport:again.sport, date:again.date}); saveDraft(); viewSubmit(); };
     if ($('#againSame')) $('#againSame').onclick = () => { S.draft = newDraft(again); saveDraft(); viewSubmit(); };
+    if ($('#startNext')) $('#startNext').onclick = async () => { if (!await liveOp(s.sport, nx.matchNo, 'start')) return;
+      S.draft = newDraft({kind:'update', sport:s.sport, matchNo:nx.matchNo}); saveDraft(); viewSubmit(); };
     S.sending = false;
   }catch(e){
     S.sending = false;
@@ -922,6 +976,7 @@ async function refreshDash(){
     return `<div class="seg" title="ป้อนแล้ว ${s.entered} · รอป้อน ${s.pendingEntry} · ยังไม่ส่ง ${Math.max(0,T-s.submitted)}">${parts.map(([c,v])=>`<span class="${c}" style="flex:${v}"></span>`).join('')}</div>`; };
   $('#dBody').innerHTML = `
     <div class="tiles">
+      ${tile('🔴 กำลังแข่ง', sm.live ?? 0, '', 'คู่')}
       ${tile('ชนิดกีฬารอผล', remaining, '', `/ ${sm.sportsTotal}`)}
       ${tile('ผลค้าง (เลยเวลา)', sm.overdue, sm.overdue?'alert':'')}
       ${tile('⏳ รอศูนย์รับ', sm.waitingClaim)}
@@ -931,6 +986,9 @@ async function refreshDash(){
       ${tile('🏅 official แล้ว', sm.official ?? 0)}
       ${tile('↩️ ตีกลับรอส่งใหม่', sm.returned, sm.returned?'alert':'')}
     </div>
+    ${d.isToday ? `<div class="card"><h2>🔴 กำลังแข่งตอนนี้</h2>${sports.filter(s=>(s.live||[]).length).length ? `<div class="small muted" style="margin-bottom:6px">นศ.ภาคสนามกด "เริ่มแข่งแล้ว" หรือส่งคะแนนระหว่างแข่ง · หายไปเองเมื่อส่งผลสุดท้าย/กดจบ</div>
+      ${sports.filter(s=>(s.live||[]).length).map(s=>`<div class="hrow" style="padding:6px 0;border-top:1px solid var(--line)"><div><b>${esc(s.sport)}</b> <span class="small muted">${esc(s.venue)}</span></div><div>${s.live.map(l=>`<span class="tag live">คู่ ${esc(l.matchNo)} · ${hm(l.since)}</span>`).join('')}</div></div>`).join('')}`
+      : '<div class="small muted">ยังไม่มีคู่ที่กำลังแข่ง (นศ.ภาคสนามกด "▶️ เริ่มแข่งแล้ว" ที่หน้า ② เมื่อคู่เริ่ม)</div>'}</div>` : ''}
     <div class="card"><h2>ความคืบหน้ารายชนิดกีฬา</h2>
       <div class="small muted" style="margin-bottom:4px">นับเฉพาะ 🏁 ผลสุดท้าย (ระหว่างแข่ง/ตารางแบ่งสายไม่นับ)</div>
       <div class="small muted" style="margin-bottom:6px"><span class="dot" style="background:var(--good)"></span>ป้อนแล้ว <span class="dot" style="background:var(--warn);margin-left:10px"></span>ส่งแล้วรอป้อน <span class="dot" style="background:var(--line)"></span>ยังไม่ส่ง</div>
@@ -938,7 +996,7 @@ async function refreshDash(){
       ${sports.map(s=>`<tr><td><b>${esc(s.sport)}</b><div class="small muted">${esc(s.venue)}</div></td><td>${esc(s.group)}</td>
         <td>${seg(s)}</td>
         <td>${s.submitted} / ${s.total ?? '?'}${s.hasMatchList?'':'<div class="small muted">'+(s.closed?'ปิดแล้ว':'ยังไม่มีตารางคู่')+'</div>'}</td>
-        <td>${s.complete?'<span class="tag green">✅ ครบ</span>':''}${s.official?`<span class="tag green">🏅 official ${s.official}</span>`:''}${s.updates?`<span class="tag">🔴 อัปเดต ${s.updates}</span>`:''}${s.rosters?`<span class="tag">👥 รายชื่อ ${s.rosters}</span>`:''}${s.overdue.map(o=>`<span class="tag red">⚠️ คู่ ${esc(o.matchNo)} (${esc(o.startTime)})</span>`).join('')}${s.returned?`<span class="tag red">↩️ ตีกลับ ${s.returned}</span>`:''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">ไม่มีการแข่งวันนี้</td></tr>'}
+        <td>${(s.live||[]).map(l=>`<span class="tag live">🔴 คู่ ${esc(l.matchNo)} ${hm(l.since)}</span>`).join('')}${d.isToday && s.started===0 && !s.submitted && !s.updates && !s.complete?'<span class="tag">⏸ ยังไม่เริ่ม</span>':''}${s.complete?'<span class="tag green">✅ ครบ</span>':''}${s.official?`<span class="tag green">🏅 official ${s.official}</span>`:''}${s.updates?`<span class="tag">🔴 อัปเดต ${s.updates}</span>`:''}${s.rosters?`<span class="tag">👥 รายชื่อ ${s.rosters}</span>`:''}${s.overdue.map(o=>`<span class="tag red">⚠️ คู่ ${esc(o.matchNo)} (${esc(o.startTime)})</span>`).join('')}${s.returned?`<span class="tag red">↩️ ตีกลับ ${s.returned}</span>`:''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">ไม่มีการแข่งวันนี้</td></tr>'}
       </tbody></table></div></div>
     <div class="card hrow"><div><b>คนประจำสนาม / ใครมาแล้ว / โทรตามคน</b><div class="small muted">ดูได้ที่แท็บการมาทำงาน</div></div>
       <button class="btn sm" onclick="S.attDate=S.dashDate; go('attend')">ไปที่การมาทำงาน →</button></div>`;
@@ -1147,6 +1205,7 @@ const HELP = {
     <h3>② ส่งผลเข้าศูนย์ — เลือก "ส่งอะไร" ทุกครั้ง</h3>
     <ul><li><b>👥 รายชื่อนักกีฬา</b> = ถึงสนามแล้ว <b>ขอใบรายชื่อนักกีฬาจากเทคนิคกีฬา</b> ถ่ายทีละแผ่น (ได้หลายรูป ไม่เกิน 10 รูปต่อครั้ง) · ไม่ต้องเลือกคู่ถ้าเป็นรายชื่อทั้งชนิดกีฬา · ศูนย์ใช้ดูชื่อ/เบอร์ผู้เล่น</li>
       <li><b>⚽ ฟุตบอล/ฟุตซอล ระหว่างแข่ง</b>: มีประตู กด <b>⚽ ยิงเข้า</b> ใต้ชื่อทีมที่ยิง แล้วใส่ <b>เบอร์เสื้อ</b> และ <b>นาที</b> (ไม่รู้เว้นว่างได้) · ใบเหลือง/ใบแดง กดใต้ทีมของผู้เล่นแล้วใส่เบอร์/นาทีเหมือนกัน · กดผิดกด ✕ คะแนนจะลดให้เอง</li>
+      <li><b>▶️ คู่เริ่มแข่งจริง</b> → เลือกกีฬาและคู่ที่ แล้วกดปุ่มแดง <b>"▶️ คู่ X เริ่มแข่งแล้ว"</b> เจ้าหน้าที่จะเห็นว่ากำลังแข่ง · จบคู่ กด "🏁 คู่นี้จบแล้ว" (หรือส่งผลสุดท้ายก็นับว่าจบ) แล้วกด <b>"▶️ เริ่มคู่ถัดไป"</b> เมื่อคู่ต่อไปเริ่ม · กดผิดกด "ยกเลิก"</li>
       <li><b>🔴 ระหว่างแข่ง</b> = <b>ป้อนคะแนน ไม่ต้องถ่ายรูป</b> ทุกครั้งที่คะแนนเปลี่ยน มีประตู ใบเหลือง/แดง หรือจบเซต · ฟอร์มจะเติมชื่อทีมและคะแนนล่าสุดให้ แค่กด + แล้วส่ง · มีคำอธิบายว่ากีฬานั้นนับคะแนนแบบไหน (📖) · หลังส่งกด "ส่งอัปเดตคู่นี้อีก" ได้เลย</li>
       <li><b>🏁 ผลสุดท้าย</b> = แข่งจบ <b>ถ่ายรูปฟอร์มที่กรรมการเซ็นแล้ว</b> (1 ครั้งต่อคู่)</li>
       <li><b>ตารางแบ่งสาย / โปรแกรมแข่ง</b> ที่เทคนิคกีฬาอัปเดต → ส่งทาง <b>กลุ่ม LINE รวม</b> (ไม่ส่งในแอป)</li></ul>
@@ -1196,7 +1255,8 @@ const HELP = {
     <h3>อ่านหน้าภาพรวม</h3>
     <ul><li>ตัวเลขด้านบน: ชนิดกีฬาที่ยังรอผล, ผลค้าง, รายการที่รอศูนย์รับ / กำลังป้อน / ป้อนแล้ว, จำนวนผู้ช่วยงานที่เช็กอิน</li>
       <li>แถบความคืบหน้า: <span class="dot" style="background:var(--good)"></span>ป้อน กกท. แล้ว <span class="dot" style="background:var(--warn)"></span>ส่งแล้วรอป้อน <span class="dot" style="background:var(--line)"></span>ยังไม่ส่ง</li>
-      <li><span class="tag red">⚠️ คู่ 3 (09:00)</span> = ผลค้าง: เลยเวลาจบโดยประมาณแล้ว แต่ยังไม่มีใครส่งผลคู่นั้น</li>
+      <li><span class="tag live">🔴 คู่ 3 10:05</span> = กำลังแข่ง (นศ. กดเริ่มเวลา 10:05 หรือส่งคะแนนระหว่างแข่งแล้ว) · การ์ด "🔴 กำลังแข่งตอนนี้" รวมทุกชนิดกีฬา · หายไปเองเมื่อส่งผลสุดท้ายหรือ นศ. กดจบ · <span class="tag">⏸ ยังไม่เริ่ม</span> = วันนี้ยังไม่มีคู่ไหนเริ่ม/ส่งอะไรเลย</li>
+      <li><span class="tag red">⚠️ คู่ 3 (09:00)</span> = ผลค้าง (ถ้า นศ. กดเริ่มช้ากว่าตาราง นับจากเวลาที่กดเริ่มจริง): เลยเวลาจบโดยประมาณแล้ว แต่ยังไม่มีใครส่งผลคู่นั้น</li>
       <li><span class="tag green">✅ ครบ</span> = ทุกคู่ของชนิดกีฬานั้นป้อน กกท. แล้ว</li>
       <li>เรื่องคน (ใครมาแล้ว ประจำสนามครบไหม โทรตาม) อยู่ในแท็บ <b>การมาทำงาน</b></li>
       <li>เลือกวันอื่นได้จากช่องวันที่ หน้านี้รีเฟรชเองทุก 1 นาที</li></ul>
