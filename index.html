@@ -234,7 +234,8 @@ const hm = iso => iso ? iso.slice(11,16) : '';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'k'+Date.now()+Math.random().toString(16).slice(2));
 function toast(msg, ms=2600){ const t=document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(), ms); }
 function clearTimers(){ S.timers.forEach(clearInterval); S.timers=[]; }
-function every(ms, fn){ S.timers.push(setInterval(()=>{ if(!document.hidden) fn(); }, ms)); }
+// bg = ทำงานต่อแม้แท็บนี้ไม่ได้อยู่หน้าจอ (คอมศูนย์เปิดระบบ กกท. อีกแท็บ แล้วรอฟังเสียงคิว)
+function every(ms, fn, bg){ S.timers.push(setInterval(()=>{ if(bg || !document.hidden) fn(); }, ms)); }
 function store(k, v){ try{ v===undefined ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 function load(k){ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } }
 
@@ -475,7 +476,7 @@ function renderSubmit(showOther){
     ${!dr.sport ? '<div class="muted small">เลือกชนิดกีฬาก่อน</div>' :
       ms.length ? (()=>{ const pre = ms.some(m=>!/^\d+$/.test(String(m.matchNo)));
         const court = v => { const c = String(v||'').match(/สนาม\s*(\d)$/); return c ? ' · สนาม '+c[1] : ''; };
-        return `${pre?`<div class="hint" style="margin-bottom:8px">กีฬานี้เลขคู่แยกชาย/หญิง: <b>ช</b> = ชาย, <b>ญ</b> = หญิง เช่น ช3, ญ1 ให้ตรงกับฟอร์ม</div>`:''}
+        return `${pre?`<div class="hint" style="margin-bottom:8px">${matchPrefixHint(ms, dr.sport)}</div>`:''}
         <div class="pills" id="matches">${ms.map(m=>`<button class="pill ${String(dr.matchNo)===String(m.matchNo)?'on':''} ${m.submittedId?'done':''} ${m.live?'live':''}" data-m="${esc(m.matchNo)}">คู่ที่ ${esc(m.matchNo)}<small>${m.live?'<b style="color:var(--crit-ink)">🔴 กำลังแข่ง</b> · ':''}${esc(m.startTime||'')}${court(m.venue)}${m.updates?' · อัปเดต '+m.updates+' ครั้ง':''}${m.submittedId?' · ผลสุดท้าย '+m.submittedId:''}</small></button>`).join('')}</div>
         <details style="margin-top:8px"><summary class="small muted">ไม่มีคู่ในรายการ / พิมพ์เอง</summary><input id="mIn" type="text" inputmode="${pre?'text':'numeric'}" value="${esc(ms.some(m=>String(m.matchNo)===String(dr.matchNo))?'':dr.matchNo)}" placeholder="${pre?'เช่น ช3 หรือ ญ1':'เลขคู่ที่'}" style="margin-top:6px"></details>`; })()
       : `<input id="mIn" type="text" value="${esc(dr.matchNo)}" placeholder="เลขคู่ / รายการ / ฮีท ตามฟอร์ม เช่น 3"><div class="small muted" style="margin-top:4px">กีฬาแบบจัดลำดับ (เช่น กรีฑา) ใส่เลขรายการหรือฮีทตามฟอร์ม</div>`}
@@ -609,6 +610,14 @@ function photoTips(main){
 }
 
 /* ---------- running: นศ. กดเมื่อคู่เริ่มแข่งจริง → เจ้าหน้าที่เห็นในภาพรวม ---------- */
+// เลขคู่มีอักษรนำหน้า: ช/ญ = ชาย/หญิง · หมากรุก ผ = คู่ผสม, บ = บุคคล และ "รอบ-กระดาน"
+function matchPrefixHint(ms, sport){
+  const P = {'ช':'ชาย','ญ':'หญิง','ผ':'คู่ผสม','บ':'บุคคลชาย'};
+  const have = [...new Set(ms.map(m=>String(m.matchNo).charAt(0)).filter(c=>P[c]))];
+  const chess = /หมากรุก|หมากฮอส/.test(sport) && ms.some(m=>/-/.test(m.matchNo));
+  return 'เลขคู่มีอักษรนำหน้า: ' + have.map(c=>'<b>'+c+'</b> = '+P[c]).join(', ') +
+    (chess ? ' · ตัวเลข = <b>รอบ-กระดาน</b> เช่น '+esc(have[0]||'ช')+'1-2 = รอบ 1 กระดาน 2' : ' เช่น ช3, ญ1') + ' ให้ตรงกับฟอร์ม';
+}
 function liveState(sport, matchNo){
   const m = ((S.myDay && S.myDay.matches[sport]) || []).find(x=>String(x.matchNo)===String(matchNo));
   const o = ((S.myDay && S.myDay.liveOther || {})[sport] || []).find(x=>String(x.matchNo)===String(matchNo));
@@ -799,14 +808,14 @@ async function viewQueue(){
   $('#app').innerHTML = `<div id="qg"></div><div class="toolbar">
       <div class="pills" id="qf"></div><span class="grow"></span>
       <select id="qDate">${dayOptions(S.qDate||S.today)}</select>
-      <button class="btn sm" id="qR">รีเฟรช</button></div>
+      <button class="btn sm" id="qR">รีเฟรช</button>${soundBtn('queue')}</div>
     <div class="steps small"><span><b>①</b> เลือกรายการ "รอรับ" แล้วกด <b>รับรายการนี้</b></span><span><b>②</b> ดูรูป แล้วป้อนผลในระบบ กกท.</span><span><b>③</b> กด <b>ป้อน กกท. แล้ว</b></span></div>
     <div class="split"><div class="card" style="padding:0"><div class="list" id="qList"><div class="center-msg"><div class="spin"></div>กำลังโหลดคิว…</div></div></div><div id="qDet" class="sticky"></div></div>`;
   $('#qDate').onchange = e => { S.qDate = e.target.value; S.sel=null; S.queue=null; refreshQueue(); };
   $('#qR').onclick = refreshQueue;
   if (S.queue && S.queue.date === (S.qDate||S.today)) renderQueue();
   await refreshQueue();
-  every(20000, refreshQueue);
+  every(20000, refreshQueue, true); // สลับไปแท็บระบบ กกท. ก็ยังเช็กคิวและมีเสียงเตือน
 }
 async function refreshQueue(){
   try{ S.queue = await api('queue', {date:S.qDate||S.today}); }catch(e){ if (!S.queue) $('#qList').innerHTML = `<div class="err">${esc(e.message)}</div>`; else toast(e.message); return; }
@@ -952,7 +961,33 @@ function zoom(src, rot){
   o.onclick = e => { if (e.target.tagName!=='IMG') o.remove(); };
   document.body.appendChild(o);
 }
-function beep(){ try{ const c=new (window.AudioContext||window.webkitAudioContext)(); const o=c.createOscillator(); const g=c.createGain(); o.frequency.value=880; g.gain.value=.08; o.connect(g); g.connect(c.destination); o.start(); setTimeout(()=>{o.stop();c.close();},180);}catch(e){} }
+/* ---------- เสียงแจ้งเตือน ---------- */
+// เบราว์เซอร์เล่นเสียงได้หลังผู้ใช้แตะ/คลิกหน้าเว็บอย่างน้อย 1 ครั้ง → ปลดล็อกตอนแตะครั้งแรก แล้วใช้ตัวเดิมตลอด (เล่นได้แม้สลับไปแท็บอื่น)
+let AC = null;
+function audioCtx(){ try{ if (!AC) AC = new (window.AudioContext||window.webkitAudioContext)(); if (AC.state==='suspended') AC.resume(); }catch(e){} return AC; }
+['pointerdown','keydown','touchstart'].forEach(ev => document.addEventListener(ev, audioCtx, {capture:true, passive:true}));
+// [ความถี่ Hz, เริ่มที่วินาที, ยาววินาที]
+const SOUNDS = {
+  queue: {type:'sine', notes:[[784,0,.3],[1047,.3,.45],[784,.9,.3],[1047,1.2,.45]]},   // ติ๊ง-ต่อง ×2 (นุ่ม ยาว) = มีรายการรอรับ
+  chat:  {type:'square', notes:[[1319,0,.08],[1568,.11,.08],[2093,.22,.18]]},         // ปี๊บ-ปี๊บ-ปิ๊ง (แหลม สั้น) = ข้อความแชต
+};
+const soundOn = () => load('soundOff') !== true;
+function sound(kind){
+  if (!soundOn()) return;
+  const c = audioCtx(); if (!c || c.state !== 'running') return;
+  const S_ = SOUNDS[kind], t0 = c.currentTime + .03, vol = kind==='chat' ? .12 : .4;
+  S_.notes.forEach(([f, at, d]) => { const o = c.createOscillator(), g = c.createGain();
+    o.type = S_.type; o.frequency.value = f;
+    g.gain.setValueAtTime(0, t0+at); g.gain.linearRampToValueAtTime(vol, t0+at+.015); g.gain.exponentialRampToValueAtTime(.001, t0+at+d);
+    o.connect(g); g.connect(c.destination); o.start(t0+at); o.stop(t0+at+d+.05); });
+}
+function beep(){ sound('queue'); }
+// ปุ่ม 🔔 เปิด/ปิดเสียง (แตะปุ่ม = ปลดล็อกเสียงไปด้วย และเล่นตัวอย่างให้ฟัง)
+function soundBtn(kind){ return `<button class="btn sm" data-sound="${kind}" title="เปิด/ปิดเสียงแจ้งเตือน">${soundOn()?'🔔 เสียงเปิด':'🔕 เสียงปิด'}</button>`; }
+document.addEventListener('click', e => { const b = e.target.closest('[data-sound]'); if (!b) return;
+  store('soundOff', soundOn() ? true : undefined); audioCtx();
+  document.querySelectorAll('[data-sound]').forEach(x => x.textContent = soundOn()?'🔔 เสียงเปิด':'🔕 เสียงปิด');
+  if (soundOn()) setTimeout(() => sound(b.dataset.sound), 60); else toast('ปิดเสียงแจ้งเตือนแล้ว (ยังมีตัวเลขแดง/แถบแจ้งเตือนเหมือนเดิม)'); });
 
 /* ---------- dashboard ---------- */
 async function viewDash(){
@@ -1225,7 +1260,8 @@ const HELP = {
     <div class="q">ไม่เห็นกีฬาที่ต้องการ</div><div>กด "+ กีฬาอื่นวันนี้" ใต้รายการกีฬา</div>
     <div class="q">ส่งผิดคู่ / ผิดกีฬา</div><div>แจ้งศูนย์ให้กด "ตีกลับ" แล้วส่งใหม่ให้ถูก</div>`],
   center: ['ศูนย์ป้อนข้อมูล', `
-    <h3>① เข้าศูนย์</h3><ul><li>แท็บ ① → กด "เข้าศูนย์แล้ว" (ทำครั้งเดียวต่อวัน)</li><li>ใช้บนคอมได้: เปิดลิงก์ในเบราว์เซอร์ แล้วล็อกอิน LINE · เปิดหน้าคิวค้างไว้ มีเสียงเตือนเมื่อมีรายการใหม่</li></ul>
+    <h3>① เข้าศูนย์</h3><ul><li>แท็บ ① → กด "เข้าศูนย์แล้ว" (ทำครั้งเดียวต่อวัน)</li><li>ใช้บนคอมได้: เปิดลิงก์ในเบราว์เซอร์ แล้วล็อกอิน LINE · เปิดหน้าคิวค้างไว้ (สลับไปแท็บระบบ กกท. ได้) มีรายการใหม่จะดัง <b>"ติ๊ง-ต่อง ติ๊ง-ต่อง"</b> และชื่อแท็บขึ้นจำนวนที่รอรับ</li>
+      <li>🔔 เสียง: <b>คลิกที่หน้าคิว 1 ครั้งหลังเปิดแอป</b> (เบราว์เซอร์จะเล่นเสียงได้หลังคลิก) · ปุ่ม "🔔 เสียงเปิด" กดเพื่อฟังตัวอย่าง/ปิดเสียง · เปิดเสียงลำโพงคอมด้วย</li></ul>
     <h3>② คิวรับผล — ทำทีละรายการ</h3>
     <p class="small" style="margin:4px 0">คิวเริ่มต้นที่ <b>"กีฬากลุ่มของฉัน"</b> (เห็นเฉพาะกีฬาที่กลุ่มรับผิดชอบ) · ถ้าว่างหรือเพื่อนกลุ่มอื่นงานล้น กด <b>"ทุกกลุ่ม"</b> เพื่อช่วยรับ · รายการที่ตัวเองรับไว้ขึ้นเสมอ</p>
     <ol><li>แถบ "รอรับ" → แตะรายการ → กด <b>รับรายการนี้</b> (ล็อกไว้ให้คุณคนเดียว คนอื่นรับซ้ำไม่ได้)</li>
@@ -1251,7 +1287,7 @@ const HELP = {
   viewer: ['เจ้าหน้าที่', `
     <h3>ขอสิทธิ์ (ครั้งเดียว)</h3><ol><li>เปิดลิงก์ระบบในแอป LINE</li><li>การ์ด "สำหรับเจ้าหน้าที่ / ผู้ควบคุมงาน" → พิมพ์ชื่อ-ตำแหน่ง → "ขอสิทธิ์ดูภาพรวม"</li><li>รอผู้ดูแลอนุมัติ แล้วกด "ตรวจสอบอีกครั้ง"</li></ol>
     <h3>💬 แชต นศ.ภาคสนาม</h3>
-    <ul><li>แท็บ <b>💬 แชต นศ.</b> → เลือก นศ. (เห็นว่าตอนนี้อยู่สนามไหน + ปุ่มโทร) แล้วพิมพ์ หรือกดข้อความสำเร็จรูปแล้วแก้ก่อนส่ง</li><li>ส่งถึงทุกคนของชนิดกีฬา: ช่อง "📣 ส่งถึงทุกคนในชนิดกีฬา…" = นศ. ที่ประจำกีฬานั้นวันนี้ + ที่เช็กอินอยู่ที่นั่น</li><li>นศ. ตอบกลับ → ตัวเลขแดงที่แท็บ 💬 · ข้อความของเราขึ้น "อ่านแล้ว" เมื่อ นศ. เปิดอ่าน · เจ้าหน้าที่ทุกคนเห็นแชตเดียวกัน</li><li>นศ. เห็นข้อความเฉพาะตอนเปิดแอปอยู่ ถ้าด่วนและยังไม่อ่านให้โทร</li></ul>
+    <ul><li>แท็บ <b>💬 แชต นศ.</b> → เลือก นศ. (เห็นว่าตอนนี้อยู่สนามไหน + ปุ่มโทร) แล้วพิมพ์ หรือกดข้อความสำเร็จรูปแล้วแก้ก่อนส่ง</li><li>ส่งถึงทุกคนของชนิดกีฬา: ช่อง "📣 ส่งถึงทุกคนในชนิดกีฬา…" = นศ. ที่ประจำกีฬานั้นวันนี้ + ที่เช็กอินอยู่ที่นั่น</li><li>นศ. ตอบกลับ → เสียง "ปี๊บ-ปี๊บ-ปิ๊ง" (ต่างจากเสียงคิวรับผล) + ชื่อแท็บขึ้น 💬 แม้เปิดแท็บอื่นอยู่ + ตัวเลขแดงที่แท็บ 💬 · ข้อความของเราขึ้น "อ่านแล้ว" เมื่อ นศ. เปิดอ่าน · เจ้าหน้าที่ทุกคนเห็นแชตเดียวกัน</li><li>นศ. เห็นข้อความเฉพาะตอนเปิดแอปอยู่ ถ้าด่วนและยังไม่อ่านให้โทร</li></ul>
     <h3>อ่านหน้าภาพรวม</h3>
     <ul><li>ตัวเลขด้านบน: ชนิดกีฬาที่ยังรอผล, ผลค้าง, รายการที่รอศูนย์รับ / กำลังป้อน / ป้อนแล้ว, จำนวนผู้ช่วยงานที่เช็กอิน</li>
       <li>แถบความคืบหน้า: <span class="dot" style="background:var(--good)"></span>ป้อน กกท. แล้ว <span class="dot" style="background:var(--warn)"></span>ส่งแล้วรอป้อน <span class="dot" style="background:var(--line)"></span>ยังไม่ส่ง</li>
@@ -1291,7 +1327,8 @@ const chatOn = () => !S.chatOff && ['field','viewer','admin'].includes(R());
 function chatLoop(){
   clearTimeout(S.chatT);
   if (!S.me || !['field','viewer','admin'].includes(R())) return;
-  S.chatT = setTimeout(async () => { if (!document.hidden) await pollChat(); chatLoop(); }, (S.chatEvery || 30) * 1000);
+  // เจ้าหน้าที่ใช้คอม: เช็กต่อแม้สลับไปแท็บอื่น · มือถือ นศ. พับจอแล้วไม่ต้องเช็ก
+  S.chatT = setTimeout(async () => { if (!document.hidden || R()!=='field') await pollChat(); chatLoop(); }, (S.chatEvery || 30) * 1000);
 }
 async function pollChat(){
   if (!['field','viewer','admin'].includes(R())) return;
@@ -1305,6 +1342,7 @@ async function pollChat(){
   showChatPoll();
   if (d.unread > (prev ? prev.unread : 0)){
     try{ navigator.vibrate && navigator.vibrate([200,100,200]); }catch(_){}
+    sound('chat');
     if (S.tab !== 'chat') toast(d.side==='field' ? '💬 มีข้อความจากเจ้าหน้าที่' : '💬 มีข้อความใหม่จาก นศ.', 4000);
   }
   if (S.tab==='chat' && S.chatRefresh && prev && JSON.stringify(prev) !== JSON.stringify(d)) S.chatRefresh();
@@ -1313,6 +1351,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S.
 function showChatPoll(){
   const d = S.chatPoll; if (!d) return;
   const b = $('#cBadge'); if (b){ b.hidden = !d.unread; b.textContent = d.unread; }
+  document.title = (d.unread ? '💬'+d.unread+' ' : '') + document.title.replace(/^💬\d+ /, ''); // เห็นที่ชื่อแท็บแม้เปิดแท็บอื่นอยู่
   const bar = $('#chatBar');
   bar.hidden = !(d.side==='field' && d.unread && S.tab!=='chat');
   if (!bar.hidden){
@@ -1341,8 +1380,8 @@ async function sendChat(body){
 function viewChat(){ return R()==='field' ? viewChatField() : viewChatStaff(); }
 async function viewChatField(){
   $('#app').innerHTML = `<div class="card" style="max-width:640px;margin:0 auto">
-    <h2>💬 แชตกับเจ้าหน้าที่</h2>
-    <p class="small muted" style="margin-top:-4px">เจ้าหน้าที่สั่งงาน/สอบถามทางนี้ · <b>เปิดแอปค้างไว้ระหว่างเวร</b> มีข้อความใหม่จะสั่นและขึ้นแถบสีน้ำเงิน · รายการถูกตีกลับดูที่ ③ ติดตามผล</p>
+    <div class="hrow"><h2>💬 แชตกับเจ้าหน้าที่</h2>${soundBtn('chat')}</div>
+    <p class="small muted" style="margin-top:-4px">เจ้าหน้าที่สั่งงาน/สอบถามทางนี้ · <b>เปิดแอปค้างไว้ระหว่างเวร</b> มีข้อความใหม่จะมีเสียง "ปี๊บ-ปี๊บ-ปิ๊ง" สั่น และขึ้นแถบสีน้ำเงิน · รายการถูกตีกลับดูที่ ③ ติดตามผล</p>
     <div class="msgs" id="msgs"><div class="center-msg"><div class="spin"></div></div></div>
     <div class="row" style="margin:10px 0 8px" id="quick">${CHAT_QUICK_FIELD.map(q=>`<button class="btn sm" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
     <div class="chatin"><textarea id="ctext" rows="2" maxlength="500" placeholder="พิมพ์ตอบเจ้าหน้าที่…"></textarea><button class="btn pri" id="csend">ส่ง</button></div>
@@ -1377,7 +1416,7 @@ async function viewChatStaff(){
     const kw = q.trim().toLowerCase();
     const rows = ib.threads.filter(p => (!onlyMsg || p.chat) && (!kw || [p.code,p.name,p.now,(p.posts||[]).join(' ')].join(' ').toLowerCase().includes(kw)))
       .sort((a,b)=> ((b.chat&&b.chat.unreadIn)||0) - ((a.chat&&a.chat.unreadIn)||0) || String(b.chat&&b.chat.last&&b.chat.last.at||'').localeCompare(String(a.chat&&a.chat.last&&a.chat.last.at||'')) || a.code.localeCompare(b.code));
-    box.innerHTML = `<h2>💬 แชต นศ.ภาคสนาม</h2>
+    box.innerHTML = `<div class="hrow"><h2>💬 แชต นศ.ภาคสนาม</h2>${soundBtn('chat')}</div>
       <select id="cSport" style="margin-bottom:8px"><option value="">📣 ส่งถึงทุกคนในชนิดกีฬา…</option>${ib.sports.map(x=>`<option value="${esc(x.sport)}" ${s&&s.sport===x.sport?'selected':''}>${esc(x.sport)} (${x.n} คน)</option>`).join('')}</select>
       <div class="row" style="align-items:center;margin-bottom:6px"><input type="text" id="cQ" placeholder="ค้นหา รหัส / ชื่อ / ชนิดกีฬา" value="${esc(q)}" style="flex:1;min-width:140px"><label class="small" style="white-space:nowrap"><input type="checkbox" id="cOnly" ${onlyMsg?'checked':''}> เฉพาะที่เคยคุย</label></div>
       <div class="list">${rows.map(p=>{ const c=p.chat||{}; return `<div class="item chatit ${s&&s.code===p.code?'sel':''}" data-c="${esc(p.code)}"><div class="grow"><div class="t">${esc(p.code)} ${esc(p.name)} ${c.unreadIn?`<span class="badge">${c.unreadIn}</span>`:''}</div>
