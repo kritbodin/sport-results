@@ -54,6 +54,15 @@ input[type=text],input[type=number],input[type=tel],input[type=date],select,text
 .livebox{border-radius:10px;padding:10px 12px;margin-top:10px;font-size:15px}
 .livebox.on{background:var(--crit-weak);border:1px solid var(--crit);color:var(--crit-ink)}
 .livebox.done{background:var(--good-weak);border:1px solid var(--good);color:var(--good-ink)}
+.livecard{border:2px solid var(--crit);background:#fff}
+.livecard h2{color:var(--crit-ink);margin:0 0 2px}
+.livecard.late{animation:latepulse 1.2s ease-in-out infinite}
+@keyframes latepulse{50%{box-shadow:0 0 0 6px var(--crit-weak)}}
+.lprow{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.lprow .btn{min-height:50px;font-size:16px}
+.lprow.late .lpt{color:var(--crit-ink)}
+.newbadge{display:inline-block;background:var(--crit);color:#fff;border-radius:999px;font-size:12px;padding:0 7px;margin-left:4px;font-weight:700}
+.pill.hasnew{border-color:var(--crit);box-shadow:inset 0 0 0 1px var(--crit)}
 .tag.live{background:var(--crit-weak);border-color:var(--crit);color:var(--crit-ink);font-weight:600}
 .pill:disabled{cursor:not-allowed}
 .muted{color:var(--muted)}
@@ -439,6 +448,11 @@ async function viewSubmit(){
   const tab = S.tab;
   const fresh = S.myDay && S.myDayFor === want;
   if (fresh) renderSubmit(); else $('#app').innerHTML = `<div class="center-msg"><div class="spin"></div>กำลังโหลดชนิดกีฬา${want?'วันที่ '+thDate(want):'วันนี้'}…</div>`;
+  // การ์ดแจ้งเริ่มแข่ง: วาดใหม่ทุก 1 นาที · ดึงสถานะเริ่ม/จบ (เพื่อนร่วมสนามกด) ทุก 3 นาที · เปิดหน้านี้ซ้ำไม่ซ้อนตัวจับเวลา
+  (S.lpT||[]).forEach(clearInterval);
+  const onTab = () => S.tab===tab && !S.sending && !document.hidden;
+  S.lpT = [setInterval(() => { if (onTab()) drawLivePanel(); }, 60000),
+    setInterval(() => { if (onTab()) loadMyDay(() => drawLivePanel(), want).catch(()=>{}); }, 180000)];
   if (fresh && Date.now() - (S.myDayAt||0) < 60000) return;
   try{ await loadMyDay(() => { if (S.tab===tab && !S.sending && (S.draft.date||'')===want) renderSubmit(); }, want); if (!fresh && S.tab===tab) renderSubmit(); }
   catch(e){ $('#app').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
@@ -461,6 +475,7 @@ function renderSubmit(showOther){
       <div class="small" style="margin:4px 0 8px">ใช้เมื่อฟอร์มของวันนั้นยังไม่ได้ส่ง ผลจะไปอยู่ในวันที่ ${shortTh(dr.date)} (ติดป้าย "ส่งย้อนหลัง")</div>
       ${!d.sports.length && !d.otherSports.length ? `<div class="err" style="margin-bottom:8px">วันที่ ${shortTh(dr.date)} ไม่มีการแข่งในระบบแล้ว</div>` : ''}
       <div class="row"><button class="btn sm" id="lateOff">กลับไปส่งผลของวันนี้</button>${!d.sports.length && !d.otherSports.length ? '<button class="btn sm danger" id="dropDraft">ล้างร่างนี้</button>' : ''}</div></div>` : ''}
+  <div id="livePanel"></div>
   ${R()==='field' && !S.checkin && !dr.date ? `<div class="card warnbox"><b>ยังไม่ได้เช็กอิน</b> ทำขั้นที่ ① ก่อน เพื่อให้ศูนย์รู้ว่าคุณอยู่สนามไหน <button class="btn sm" onclick="go('checkin')" style="margin-left:6px">ไปเช็กอิน</button></div>` : ''}
   <div class="card">
     ${dr.resubmitId?`<div class="warnbox card" style="margin:0 0 10px"><b>✏️ แก้คะแนนรายการ ${esc(dr.resubmitId)} ที่ถูกตีกลับ</b> แก้แล้วกดส่ง <button class="btn sm" id="fixOff" style="margin-left:6px">ยกเลิก</button></div>`:''}
@@ -501,6 +516,7 @@ function renderSubmit(showOther){
   ${sd ? `<div class="card"><div class="hrow"><div><b>${esc(sd.sport)}</b><div class="small muted">${sd.closed?'ปิดการแข่งขัน'+(dr.date?'วันที่ '+shortTh(dr.date):'วันนี้')+'แล้ว':'จบการแข่งขันชนิดนี้ทั้งวันแล้ว? แจ้งศูนย์ว่ามีทั้งหมดกี่คู่'}</div></div>
      <button class="btn sm" id="closeSp">${sd.closed?'เปิดใหม่':(dr.date?'ปิดวันที่ '+shortTh(dr.date):'ปิดวันนี้')}</button></div></div>` : ''}`;
 
+  drawLivePanel();
   const pick = e => { const b=e.target.closest('[data-sport]'); if(!b) return; dr.sport=b.dataset.sport; dr.matchNo=''; dr.score=null; saveDraft(); renderSubmit(); };
   $('#sports').onclick = pick; if ($('#sports2')) $('#sports2').onclick = pick;
   if ($('#moreSp')) $('#moreSp').onclick = () => renderSubmit(true);
@@ -610,6 +626,47 @@ function photoTips(main){
 }
 
 /* ---------- running: นศ. กดเมื่อคู่เริ่มแข่งจริง → เจ้าหน้าที่เห็นในภาพรวม ---------- */
+// การ์ด "แจ้งเริ่มแข่ง" บนสุดของหน้า ② : คู่ที่กำลังแข่ง (กดจบ) + คู่ถัดไปของแต่ละกีฬาที่ใกล้เวลา (กดเริ่ม)
+// เลยเวลาแล้วยังไม่กด → การ์ดกะพริบแดง + เสียง/สั่น 1 ครั้งต่อคู่ · วาดใหม่ทุก 1 นาทีจากข้อมูลในเครื่อง (ไม่ล้างฟอร์มที่กรอกอยู่)
+const minsTo = hhmm => { const [h,m] = String(hhmm).split(':').map(Number); if (isNaN(h)) return null; const t = new Date(); t.setHours(h, m||0, 0, 0); return Math.round((t - Date.now())/60000); };
+function livePanelRows(d){
+  // กีฬาของจุดที่ประจำ (Posts) + ที่เช็กอินอยู่ · ไม่มีข้อมูลจุด (สำรอง/ระบบเก่า) = กีฬาของกลุ่ม
+  const ci = S.checkin && S.checkin.sport;
+  const all = [...d.sports, ...d.otherSports].map(s=>s.sport);
+  let sports = [...new Set([ci, ...(d.postSports||[])].filter(x=>x && all.includes(x)))];
+  if (!sports.length) sports = d.sports.map(s=>s.sport);
+  const rows = [];
+  sports.forEach(sp => {
+    const ms = (d.matches[sp]||[]).slice().sort((a,b)=>String(a.startTime||'99').localeCompare(String(b.startTime||'99')));
+    [...ms, ...((d.liveOther||{})[sp]||[])].filter(m=>m.live).forEach(m=>rows.push({sp, m, st:'live'}));
+    const nx = ms.find(m=>!m.submittedId && !m.live && !m.endedAt && m.startTime);
+    const t = nx ? minsTo(nx.startTime) : null;
+    if (nx && t != null && t <= 30) rows.push({sp, m:nx, st: t < -5 ? 'late' : 'next', t});
+  });
+  return rows.slice(0, 8);
+}
+function drawLivePanel(){
+  const box = $('#livePanel'), d = S.myDay; if (!box) return;
+  if (!d || !d.isToday || S.draft.date || R()!=='field' && !S.act) { box.innerHTML = ''; return; }
+  const rows = livePanelRows(d);
+  if (!rows.length){ box.innerHTML = ''; return; }
+  const late = rows.some(r=>r.st==='late');
+  box.innerHTML = `<div class="card livecard ${late?'late':''}"><h2>🔴 แจ้งเริ่มแข่ง</h2>
+    <div class="small muted">คู่เริ่มแข่งจริง → กด <b>▶️ เริ่มแข่งแล้ว</b> ทุกครั้ง · เจ้าหน้าที่ดูว่าสนามไหนกำลังแข่งจากปุ่มนี้</div>
+    ${rows.map(r => { const k = esc(r.sp)+'|'+esc(r.m.matchNo);
+      return r.st==='live'
+        ? `<div class="lprow"><div class="lpt"><b>🔴 ${esc(r.sp)} คู่ ${esc(r.m.matchNo)}</b><div class="small">กำลังแข่ง · เริ่ม ${hm(r.m.startedAt)} น.</div></div><button class="btn" data-lp="end" data-k="${k}">🏁 คู่นี้จบแล้ว</button></div>`
+        : `<div class="lprow ${r.st}"><div class="lpt"><b>${r.st==='late'?'⏰':'⏱️'} ${esc(r.sp)} คู่ ${esc(r.m.matchNo)} · ${esc(r.m.startTime)} น.</b><div class="small">${r.st==='late' ? 'เลยเวลา '+(-r.t)+' นาที — เริ่มแล้วหรือยัง?' : r.t > 0 ? 'อีก '+r.t+' นาที' : 'ถึงเวลาแล้ว'}</div></div><button class="btn livebtn" style="margin:0" data-lp="start" data-k="${k}">▶️ เริ่มแข่งแล้ว</button></div>`; }).join('')}</div>`;
+  box.querySelectorAll('[data-lp]').forEach(b => b.onclick = async () => {
+    const [sp, mn] = b.dataset.k.split('|'); b.disabled = true;
+    if (await liveOp(sp, mn, b.dataset.lp) && b.dataset.lp==='end') toast('🏁 จบคู่ '+mn+' แล้ว อย่าลืมส่ง 🏁 ผลสุดท้าย', 4000);
+    if (S.tab==='submit') renderSubmit();
+  });
+  // เตือนครั้งเดียวต่อคู่ที่เลยเวลา
+  S.nudged = S.nudged || {};
+  const fresh = rows.filter(r=>r.st==='late' && !S.nudged[r.sp+'|'+r.m.matchNo]);
+  if (fresh.length){ fresh.forEach(r=>S.nudged[r.sp+'|'+r.m.matchNo]=1); sound('nudge'); try{ navigator.vibrate && navigator.vibrate([300,150,300]); }catch(_){} }
+}
 // เลขคู่มีอักษรนำหน้า: ช/ญ = ชาย/หญิง · หมากรุก ผ = คู่ผสม, บ = บุคคล และ "รอบ-กระดาน"
 function matchPrefixHint(ms, sport){
   const P = {'ช':'ชาย','ญ':'หญิง','ผ':'คู่ผสม','บ':'บุคคลชาย'};
@@ -766,7 +823,7 @@ async function viewMine(){
       <div class="small muted" style="margin-bottom:8px">${ST.SUBMITTED} → ${ST.CLAIMED} → ${ST.ENTERED} (หรือ ${ST.RETURNED} = ต้องส่งใหม่) · รูปรายชื่อ = ${ST.FILED}</div>
       ${ret?`<div class="err" style="margin-bottom:8px">มี ${ret} รายการถูกตีกลับ แก้คะแนนหรือถ่ายรูปใหม่แล้วกดส่งด้านล่าง</div>`:''}
       ${list.length ? `<div class="list">${list.map(s=>`<div class="item"><div class="grow">
-        <div class="t">${esc(s.id)} · ${esc(s.sport)}${s.matchNo?' คู่ที่ '+esc(s.matchNo):''} ${kindTag(s.kind)}${s.officialAt?' <span class="tag green">🏅 official</span>':''}${s.date!==S.today?` <span class="tag">ของ ${shortTh(s.date)}</span>`:''}${s.late?' <span class="tag">ส่งย้อนหลัง</span>':''}</div>
+        <div class="t">${s.status==='FILED'&&!seen.has(s.id)?'<span class="newbadge">ใหม่</span> ':''}${esc(s.id)} · ${esc(s.sport)}${s.matchNo?' คู่ที่ '+esc(s.matchNo):''} ${kindTag(s.kind)}${s.officialAt?' <span class="tag green">🏅 official</span>':''}${s.date!==S.today?` <span class="tag">ของ ${shortTh(s.date)}</span>`:''}${s.late?' <span class="tag">ส่งย้อนหลัง</span>':''}</div>
         ${s.score?`<div class="small"><b>${esc(scoreText(s.score))}</b></div>`:''}
         <div class="m">ส่ง ${hm(s.submittedAt)} น.${s.claimName?' · รับโดย '+esc(s.claimName):''}${s.enteredAt?' · ป้อน '+hm(s.enteredAt)+' น.':''}</div>
         ${s.status==='RETURNED'?`<div class="err" style="margin-top:6px">ตีกลับโดย ${esc(s.returnedBy)}: ${esc(s.returnReason)}</div>
@@ -838,14 +895,21 @@ function renderQueue(){
     $('#qg').onclick = e => { const b = e.target.closest('[data-g]'); if (!b) return; store('qAll', b.dataset.g==='all'); S.sel = null; renderQueue(); };
   } else $('#qg').innerHTML = '';
   const waiting = items.filter(s=>s.status==='SUBMITTED').length;
-  if (S.lastWaiting !== null && waiting > S.lastWaiting) beep();
+  const newWait = S.lastWaiting !== null && waiting > S.lastWaiting;
+  if (newWait) beep();
   S.lastWaiting = waiting;
-  document.title = (waiting?`(${waiting}) `:'') + 'คิวรับผล';
+  // ใบรายชื่อนักกีฬาใหม่ที่เครื่องนี้ยังไม่ได้เปิดดู (จำในเครื่อง ต่อวัน) → ป้ายแดงที่ตัวกรอง "👥 รายชื่อ" + ชื่อแท็บ + เสียง
+  const seenKey = 'rosterSeen:' + q.date, seen = new Set(load(seenKey) || []);
+  const rosters = items.filter(s=>s.status==='FILED');
+  const unseen = rosters.filter(s=>!seen.has(s.id));
+  if (!newWait && S.lastRosterNew != null && S.lastRosterDate === q.date && unseen.length > S.lastRosterNew) sound('roster'); // มีทั้งคู่ = ดังเสียงรอรับอย่างเดียว
+  S.lastRosterNew = unseen.length; S.lastRosterDate = q.date;
+  document.title = (waiting?`(${waiting}) `:'') + (unseen.length?`👥${unseen.length} `:'') + 'คิวรับผล';
   const qb = $('#qBadge'); if (qb){ qb.hidden=!waiting; qb.textContent=waiting; }
   const F = [['SUBMITTED','รอรับ'],['MINE','ของฉัน'],['OFFICIAL','รอ official'],['RETURNED','ตีกลับ'],['ENTERED','ป้อนแล้ว'],['FILED','👥 รายชื่อ'],['ALL','ทั้งหมด']];
   const waitOff = s => s.kind==='result' && s.status==='ENTERED' && !s.officialAt; // ผลสุดท้ายที่ยังเป็น unofficial
   const cnt = k => k==='ALL'?items.length : k==='MINE'? items.filter(s=>s.status==='CLAIMED'&&s.claimCode===me).length : k==='OFFICIAL' ? items.filter(waitOff).length : items.filter(s=>s.status===k).length;
-  $('#qf').innerHTML = F.map(([k,l])=>`<button class="pill ${qFilter===k?'on':''}" data-f="${k}">${l} <b>${cnt(k)}</b></button>`).join('');
+  $('#qf').innerHTML = F.map(([k,l])=>`<button class="pill ${qFilter===k?'on':''} ${k==='FILED'&&unseen.length&&qFilter!=='FILED'?'hasnew':''}" data-f="${k}">${l} <b>${cnt(k)}</b>${k==='FILED'&&unseen.length?`<span class="newbadge">ใหม่ ${unseen.length}</span>`:''}</button>`).join('');
   $('#qf').onclick = e => { const b=e.target.closest('[data-f]'); if(b){ qFilter=b.dataset.f; renderQueue(); } };
   const shown = items.filter(s => qFilter==='ALL' || (qFilter==='MINE' ? (s.status==='CLAIMED'&&s.claimCode===me) : qFilter==='OFFICIAL' ? waitOff(s) : s.status===qFilter));
   $('#qList').innerHTML = shown.length ? shown.map(s=>`<div class="item ${S.sel===s.id?'sel':''}" data-id="${esc(s.id)}"><div class="grow">
@@ -856,6 +920,8 @@ function renderQueue(){
   $('#qList').onclick = e => { const it=e.target.closest('[data-id]'); if(it){ S.sel=it.dataset.id; refreshQueueSel();
     if (window.innerWidth < 900) $('#qDet').scrollIntoView({block:'start', behavior:'smooth'}); } };
   refreshQueueSel();
+  // เปิดตัวกรองรายชื่อ = เห็นแล้วทั้งหมด (ป้าย "ใหม่" ในรายการยังแสดงรอบนี้ หายรอบถัดไป)
+  if (qFilter==='FILED' && unseen.length){ unseen.forEach(x=>seen.add(x.id)); store(seenKey, [...seen]); S.lastRosterNew = 0; }
   prefetchPhotos(items.filter(s=>s.status==='SUBMITTED' || (s.status==='CLAIMED' && s.claimCode===me)).slice(0,3));
 }
 // โหลดรูปแรกของรายการต้นคิวไว้ล่วงหน้า (ทีละรูป) กดเลือกแล้วรูปขึ้นทันที
@@ -970,12 +1036,14 @@ function audioCtx(){ try{ if (!AC) AC = new (window.AudioContext||window.webkitA
 const SOUNDS = {
   queue: {type:'sine', notes:[[784,0,.3],[1047,.3,.45],[784,.9,.3],[1047,1.2,.45]]},   // ติ๊ง-ต่อง ×2 (นุ่ม ยาว) = มีรายการรอรับ
   chat:  {type:'square', notes:[[1319,0,.08],[1568,.11,.08],[2093,.22,.18]]},         // ปี๊บ-ปี๊บ-ปิ๊ง (แหลม สั้น) = ข้อความแชต
+  roster:{type:'triangle', notes:[[659,0,.25],[880,.25,.5]]},                           // ตื๊ด-ติ๊ง (2 โน้ต) = ใบรายชื่อนักกีฬาใหม่
+  nudge: {type:'sine', notes:[[988,0,.2],[988,.3,.2],[988,.6,.35]]},                    // ติ๊ง ติ๊ง ติ๊ง = ถึงเวลาคู่ถัดไป ยังไม่กดเริ่ม (ภาคสนาม)
 };
 const soundOn = () => load('soundOff') !== true;
 function sound(kind){
   if (!soundOn()) return;
   const c = audioCtx(); if (!c || c.state !== 'running') return;
-  const S_ = SOUNDS[kind], t0 = c.currentTime + .03, vol = kind==='chat' ? .12 : .4;
+  const S_ = SOUNDS[kind], t0 = c.currentTime + .03, vol = kind==='chat' ? .12 : kind==='roster' ? .3 : .4;
   S_.notes.forEach(([f, at, d]) => { const o = c.createOscillator(), g = c.createGain();
     o.type = S_.type; o.frequency.value = f;
     g.gain.setValueAtTime(0, t0+at); g.gain.linearRampToValueAtTime(vol, t0+at+.015); g.gain.exponentialRampToValueAtTime(.001, t0+at+d);
@@ -1240,6 +1308,7 @@ const HELP = {
     <h3>② ส่งผลเข้าศูนย์ — เลือก "ส่งอะไร" ทุกครั้ง</h3>
     <ul><li><b>👥 รายชื่อนักกีฬา</b> = ถึงสนามแล้ว <b>ขอใบรายชื่อนักกีฬาจากเทคนิคกีฬา</b> ถ่ายทีละแผ่น (ได้หลายรูป ไม่เกิน 10 รูปต่อครั้ง) · ไม่ต้องเลือกคู่ถ้าเป็นรายชื่อทั้งชนิดกีฬา · ศูนย์ใช้ดูชื่อ/เบอร์ผู้เล่น</li>
       <li><b>⚽ ฟุตบอล/ฟุตซอล ระหว่างแข่ง</b>: มีประตู กด <b>⚽ ยิงเข้า</b> ใต้ชื่อทีมที่ยิง แล้วใส่ <b>เบอร์เสื้อ</b> และ <b>นาที</b> (ไม่รู้เว้นว่างได้) · ใบเหลือง/ใบแดง กดใต้ทีมของผู้เล่นแล้วใส่เบอร์/นาทีเหมือนกัน · กดผิดกด ✕ คะแนนจะลดให้เอง</li>
+      <li><b>🔴 การ์ด "แจ้งเริ่มแข่ง"</b> บนสุดของหน้า ② แสดงคู่ถัดไปที่ใกล้เวลา (ก่อน 30 นาที) → คู่เริ่มจริงกด <b>▶️ เริ่มแข่งแล้ว</b> · จบกด <b>🏁 คู่นี้จบแล้ว</b> · เลยเวลาแล้วยังไม่กด การ์ดจะกะพริบและดัง "ติ๊ง ติ๊ง ติ๊ง"</li>
       <li><b>▶️ คู่เริ่มแข่งจริง</b> → เลือกกีฬาและคู่ที่ แล้วกดปุ่มแดง <b>"▶️ คู่ X เริ่มแข่งแล้ว"</b> เจ้าหน้าที่จะเห็นว่ากำลังแข่ง · จบคู่ กด "🏁 คู่นี้จบแล้ว" (หรือส่งผลสุดท้ายก็นับว่าจบ) แล้วกด <b>"▶️ เริ่มคู่ถัดไป"</b> เมื่อคู่ต่อไปเริ่ม · กดผิดกด "ยกเลิก"</li>
       <li><b>🔴 ระหว่างแข่ง</b> = <b>ป้อนคะแนน ไม่ต้องถ่ายรูป</b> ทุกครั้งที่คะแนนเปลี่ยน มีประตู ใบเหลือง/แดง หรือจบเซต · ฟอร์มจะเติมชื่อทีมและคะแนนล่าสุดให้ แค่กด + แล้วส่ง · มีคำอธิบายว่ากีฬานั้นนับคะแนนแบบไหน (📖) · หลังส่งกด "ส่งอัปเดตคู่นี้อีก" ได้เลย</li>
       <li><b>🏁 ผลสุดท้าย</b> = แข่งจบ <b>ถ่ายรูปฟอร์มที่กรรมการเซ็นแล้ว</b> (1 ครั้งต่อคู่)</li>
@@ -1261,6 +1330,7 @@ const HELP = {
     <div class="q">ส่งผิดคู่ / ผิดกีฬา</div><div>แจ้งศูนย์ให้กด "ตีกลับ" แล้วส่งใหม่ให้ถูก</div>`],
   center: ['ศูนย์ป้อนข้อมูล', `
     <h3>① เข้าศูนย์</h3><ul><li>แท็บ ① → กด "เข้าศูนย์แล้ว" (ทำครั้งเดียวต่อวัน)</li><li>ใช้บนคอมได้: เปิดลิงก์ในเบราว์เซอร์ แล้วล็อกอิน LINE · เปิดหน้าคิวค้างไว้ (สลับไปแท็บระบบ กกท. ได้) มีรายการใหม่จะดัง <b>"ติ๊ง-ต่อง ติ๊ง-ต่อง"</b> และชื่อแท็บขึ้นจำนวนที่รอรับ</li>
+      <li>👥 <b>ใบรายชื่อนักกีฬาใหม่</b>: ตัวกรอง "👥 รายชื่อ" ขึ้นป้ายแดง "ใหม่ n" + เสียง "ตื๊ด-ติ๊ง" + ชื่อแท็บขึ้น 👥n · กดตัวกรองรายชื่อเพื่อดู แล้วป้ายจะหายไป (จำแยกแต่ละเครื่อง)</li>
       <li>🔔 เสียง: <b>คลิกที่หน้าคิว 1 ครั้งหลังเปิดแอป</b> (เบราว์เซอร์จะเล่นเสียงได้หลังคลิก) · ปุ่ม "🔔 เสียงเปิด" กดเพื่อฟังตัวอย่าง/ปิดเสียง · เปิดเสียงลำโพงคอมด้วย</li></ul>
     <h3>② คิวรับผล — ทำทีละรายการ</h3>
     <p class="small" style="margin:4px 0">คิวเริ่มต้นที่ <b>"กีฬากลุ่มของฉัน"</b> (เห็นเฉพาะกีฬาที่กลุ่มรับผิดชอบ) · ถ้าว่างหรือเพื่อนกลุ่มอื่นงานล้น กด <b>"ทุกกลุ่ม"</b> เพื่อช่วยรับ · รายการที่ตัวเองรับไว้ขึ้นเสมอ</p>
