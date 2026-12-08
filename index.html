@@ -115,9 +115,14 @@ th{color:var(--ink2);font-weight:600;font-size:13px;white-space:nowrap}
 .tag.green{background:var(--good-weak);border-color:var(--good);color:var(--good-ink)}
 .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 .toolbar select,.toolbar input{width:auto;padding:8px 10px}
-.overlay{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:50;display:flex;align-items:center;justify-content:center;overflow:auto}
-.overlay img{max-width:none;width:auto;max-height:none}
-.overlay .close{position:fixed;top:12px;right:12px}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:50;display:flex;overflow:auto;padding-bottom:70px}
+.overlay img{max-width:none;width:auto;max-height:none;margin:auto;cursor:zoom-out} /* margin:auto = กลางจอแต่เลื่อนดูขอบได้ครบ */
+.overlay.fit img{max-width:100vw;max-height:calc(100vh - 70px);object-fit:contain;cursor:zoom-in}
+.overlay.fit.r90 img{max-width:calc(100vh - 70px);max-height:100vw}
+.ver{text-align:center;font-size:11px;color:var(--muted);padding:6px 12px 18px}
+.zbar{position:fixed;left:0;right:0;bottom:0;z-index:51;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(0,0,0,.8);color:#fff}
+.zbar .close{font-size:18px;padding:10px 20px;font-weight:700;color:#1b1b19;background:#fff;border-color:#fff}
+body:has(#zoomBox) .toast{bottom:96px} /* แจ้งเตือนไม่ทับปุ่มปิดรูป */
 dialog{border:0;border-radius:14px;padding:20px;max-width:440px;width:calc(100% - 32px)}
 dialog::backdrop{background:rgba(0,0,0,.4)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1b1b19;color:#fff;padding:10px 16px;border-radius:10px;z-index:60;max-width:90%;font-size:14px}
@@ -191,6 +196,7 @@ a{color:var(--accent)}
   <nav id="tabs"></nav>
 </header>
 <main id="app"><div class="center-msg"><div class="spin"></div>กำลังเปิดระบบ…</div></main>
+<footer id="ver" class="ver"></footer>
 <dialog id="dlg"></dialog>
 <div id="loadbar" class="loadbar" hidden></div>
 <div id="busy" class="busy" hidden role="status" aria-live="polite"><div class="busybox"><div class="spin"></div><div id="busyMsg" style="font-weight:600"></div><div class="small muted">กรุณารอสักครู่ อย่าปิดหน้านี้</div></div></div>
@@ -202,6 +208,7 @@ const CONFIG = {
   LIFF_ID: '2012686497-TCDokhkE',                             // LIFF ID จาก LINE Developers
   SITE_URL: 'https://nakhonlamduangames.sskru.ac.th/',         // เว็บไซต์ผลการแข่งขันทางการ (ลิงก์ที่หัวจอ/คู่มือ/คิว)
 };
+const APP_VERSION = '2026-12-09 05:57';  // ประทับอัตโนมัติโดย scripts/stamp-version.js (npm run push/deploy หรือ npm run stamp:web) ห้ามแก้ด้วยมือ
 /* =================================================== */
 
 const qs = new URLSearchParams(location.search);
@@ -221,7 +228,7 @@ const KIND = {
 Object.assign(KIND.update, {step:'ดูคะแนน อัปเดตผลใน กกท. (running)', btn:'อัปเดต กกท. แล้ว (running)', ent:'อัปเดตคะแนนระหว่างแข่งในระบบ กกท. สถานะ running', confirm:'อัปเดตผลระหว่างแข่งในระบบ กกท. (running) แล้ว?'});
 Object.assign(KIND.result, {step:'ดูรูป ป้อนผลใน กกท. (unofficial)', btn:'ป้อน กกท. แล้ว (unofficial)', ent:'ป้อนผลสุดท้ายใน กกท. (unofficial) แล้วจบงานของศูนย์ · official ทำในระบบ กกท. โดยเจ้าหน้าที่', confirm:'ป้อนผลสุดท้ายในระบบ กกท. แล้ว (สถานะ unofficial)?'});
 Object.assign(KIND.roster, {step:'ดูรูปรายชื่อ (ไม่ต้องรับ/ป้อน)', btn:'', ent:'รูปรายชื่อนักกีฬา เก็บไว้ใช้ตรวจชื่อ/เบอร์ผู้เล่นตอนป้อนผล', confirm:''});
-const MAXP = {result:3, roster:10}; // จำนวนรูปสูงสุดต่อการส่ง (ตรงกับ MAX_PHOTOS ใน Code.gs)
+const MAXP = {result:10, roster:10}; // จำนวนรูปสูงสุดต่อการส่ง (ตรงกับ MAX_PHOTOS ใน Code.gs)
 Object.assign(KIND.draw, {step:'ดูรูป สร้างตารางแข่ง + ระบุทีมใน กกท.', btn:'สร้างตาราง/ระบุทีมใน กกท. แล้ว', ent:'สร้างตารางการแข่งขันและระบุทีมในระบบ กกท. เพื่อรอรับผล', confirm:'สร้างตารางการแข่งขันและระบุทีมในระบบ กกท. แล้ว?'});
 // รหัสชนิดกีฬาในระบบ กกท. (เลขคีย์ เช่น FB001 · เข้าระบบด้วย User_FB) จากโฟลเดอร์โปรแกรมแข่งแต่ละชนิดกีฬา
 const GK = {'กรีฑา':'AT','ฟุตบอล':'FB','ฟุตบอล 7 คน':'F7','วอลเลย์บอล':'VB','บาสเกตบอล':'BK','บาสเกตบอล 3X3':'B3','แบดมินตัน':'BD','เซปักตะกร้อ':'SP',
@@ -327,6 +334,7 @@ async function boot(){
       idToken = liff.getIDToken();
     }
     const d = await api('me');
+    S.serverVer = d.version || ''; showVer();
     S.today = d.today; S.demo = d.demo; S.dashDate = d.today; S.checkin = d.checkin; S.testDates = d.testDates || []; S.onDuty = d.onDuty;
     route();
   }catch(e){
@@ -379,7 +387,7 @@ async function setAct(act){
   S.act = act; store('actAs', act || undefined);
   S.myDay = null; S.myDayAt = 0; S.mine = null; S.queue = null; S.sel = null; S.draft = null; store('draft');
   S.tab = act ? null : 'admin';
-  try{ const d = await api('me'); S.checkin = d.checkin; S.demo = d.demo; S.onDuty = d.onDuty; }catch(e){ toast(e.message); }
+  try{ const d = await api('me'); S.checkin = d.checkin; S.demo = d.demo; S.onDuty = d.onDuty; S.serverVer = d.version || S.serverVer; showVer(); }catch(e){ toast(e.message); }
   route(); window.scrollTo(0,0);
 }
 
@@ -503,7 +511,7 @@ function renderSubmit(showOther){
 
     ${dr.kind==='update' ? `<label class="f">2.4 ป้อนคะแนนล่าสุด</label>${dr.sport && dr.matchNo ? '<div id="scoreBox"></div>' : '<div class="muted small">เลือกชนิดกีฬาและคู่ที่ก่อน</div>'}` : `
     <label class="f">2.4 ${dr.kind==='roster'?'ถ่ายรูปรายชื่อนักกีฬา (ได้หลายรูป)':'ถ่ายรูปฟอร์มที่กรรมการเซ็นแล้ว'}</label>
-    ${photoTips(dr.kind==='roster' ? 'ขอใบรายชื่อจากเทคนิคกีฬา ถ่าย<b>ทีละแผ่น</b> ให้อ่านชื่อและเบอร์เสื้อได้ · ไม่เกิน '+MAXP.roster+' รูปต่อครั้ง (เกินให้ส่งอีกครั้ง)' : 'ถ่ายให้ <b>ติดทั้งแผ่น</b> อ่านคะแนนและลายเซ็นได้ชัด · ไม่เกิน 3 รูป (เช่น ใบบันทึกผล + แบบรับรองผล)')}
+    ${photoTips(dr.kind==='roster' ? 'ขอใบรายชื่อจากเทคนิคกีฬา ถ่าย<b>ทีละแผ่น</b> ให้อ่านชื่อและเบอร์เสื้อได้ · ไม่เกิน '+MAXP.roster+' รูปต่อครั้ง (เกินให้ส่งอีกครั้ง)' : 'ถ่ายให้ <b>ติดทั้งแผ่น</b> อ่านคะแนนและลายเซ็นได้ชัด · ไม่เกิน '+MAXP.result+' รูป (เช่น ใบบันทึกผล + แบบรับรองผล + ใบให้คะแนนรายคน)')}
     <div class="row" style="margin-top:8px">
       <label class="btn" for="cam">📷 ถ่ายรูป</label><input id="cam" type="file" accept="image/*" capture="environment" hidden>
       <label class="btn" for="gal">🖼️ เลือกจากคลังภาพ</label><input id="gal" type="file" accept="image/*" multiple hidden>
@@ -561,7 +569,10 @@ function renderSubmit(showOther){
   if ($('#lateOff')) $('#lateOff').onclick = () => setResultDate('');
   if ($('#dropDraft')) $('#dropDraft').onclick = () => { S.draft = newDraft(); store('draft'); S.myDay = null; viewSubmit(); };
 }
-function saveDraft(){ store('draft', S.draft); }
+function saveDraft(){
+  try{ localStorage.setItem('draft', JSON.stringify(S.draft)); }
+  catch(e){ store('draft', Object.assign({}, S.draft, {photos:[]})); } // รูปเยอะจนที่เก็บในเครื่องเต็ม: เก็บร่างไว้ (ไม่รวมรูป) แทนร่างเก่า
+}
 const sendReady = dr => !!(dr.kind && dr.sport && (dr.matchNo || dr.kind==='roster') && (dr.kind==='update' ? dr.score : dr.photos.length));
 const sendHint = dr => !dr.kind ? 'ยังไม่ได้เลือกว่าส่งอะไร (2.1)' : !dr.sport ? 'ยังไม่ได้เลือกชนิดกีฬา' : !dr.matchNo && dr.kind!=='roster' ? 'ยังไม่ได้เลือกคู่ที่'
   : dr.kind==='update' ? (dr.score ? 'ตรวจคะแนนแล้วกดส่ง' : 'ยังไม่ได้ป้อนคะแนน') : !dr.photos.length ? 'ยังไม่มีรูป' : 'พร้อมส่ง · ใช้เวลาประมาณ 5–15 วินาที อย่าปิดหน้านี้';
@@ -834,9 +845,7 @@ async function viewMine(){
         <div class="m">ส่ง ${hm(s.submittedAt)} น.${s.claimName?' · รับโดย '+esc(s.claimName):''}${s.enteredAt?' · ป้อน '+hm(s.enteredAt)+' น.':''}</div>
         ${s.status==='RETURNED'?`<div class="err" style="margin-top:6px">ตีกลับโดย ${esc(s.returnedBy)}: ${esc(s.returnReason)}</div>
           ${s.kind==='update' && !s.photoCount ? `<button class="btn sm pri" style="margin-top:6px" data-fix="${esc(s.id)}">✏️ แก้คะแนนแล้วส่งใหม่</button>`
-          : `${s.kind==='roster'
-            ? `<label class="btn sm pri" style="margin-top:6px" for="rs-${esc(s.id)}">🖼️ เลือกรูปรายชื่อใหม่ (ได้หลายรูป)</label><input type="file" accept="image/*" multiple hidden id="rs-${esc(s.id)}" data-id="${esc(s.id)}">`
-            : `<label class="btn sm pri" style="margin-top:6px" for="rs-${esc(s.id)}">📷 ถ่ายรูปใหม่แล้วส่ง</label><input type="file" accept="image/*" capture="environment" hidden id="rs-${esc(s.id)}" data-id="${esc(s.id)}">`}`}`:''}
+          : `<label class="btn sm pri" style="margin-top:6px" for="rs-${esc(s.id)}">📷 ถ่าย/เลือกรูปใหม่ทั้งชุด (ได้หลายรูป)</label><input type="file" accept="image/*" multiple hidden id="rs-${esc(s.id)}" data-id="${esc(s.id)}" data-kind="${esc(s.kind)}">`}`:''}
         </div><span class="status st-${s.status}">${ST[s.status]}</span></div>`).join('')}</div>` : '<p class="muted">ยังไม่มี · ส่งผลได้ที่ขั้นที่ ②</p>'}</div>
       <div class="card">${stepHead('④', 'จบงานวันนี้')}
         <ol class="small" style="margin:6px 0 10px;padding-left:20px">
@@ -852,7 +861,8 @@ async function viewMine(){
     });
     document.querySelectorAll('input[data-id]').forEach(inp => inp.onchange = async e => {
       const files = [...e.target.files]; if(!files.length) return;
-      if (files.length > MAXP.roster){ toast('เลือกได้ไม่เกิน '+MAXP.roster+' รูป'); return; }
+      const mx = MAXP[inp.dataset.kind] || MAXP.result;
+      if (files.length > mx){ toast('เลือกได้ไม่เกิน '+mx+' รูป'); return; }
       toast('กำลังส่งรูปใหม่… อย่าปิดหน้านี้', 6000);
       try{ const photos = []; for (const f of files) photos.push((await shrink(f, files.length>1?1600:1800)).url);
         await api('resubmit', {id:inp.dataset.id, photos}, {retries:2}); toast('ส่งใหม่แล้ว'); }catch(err){ toast(err.message, 4000); }
@@ -1032,12 +1042,30 @@ function refreshQueueSel(){
     box.scrollIntoView({block:'start',behavior:'smooth'});
   });
 }
+// ดูรูปเต็มจอ: เปิดแบบพอดีจอ · แตะรูป 1 ครั้ง = ขยาย/ย่อ · แตะ 2 ครั้ง / ปุ่มปิดด้านล่าง / ปุ่มย้อนกลับของมือถือ = ปิด
 function zoom(src, rot){
-  const o = document.createElement('div'); o.className='overlay';
-  o.innerHTML = `<button class="btn close">ปิด ✕</button><img src="${src}" style="transform:rotate(${rot}deg)">`;
-  o.onclick = e => { if (e.target.tagName!=='IMG') o.remove(); };
+  closeZoom();
+  const o = document.createElement('div'); o.className = 'overlay fit' + (rot % 180 ? ' r90' : ''); o.id = 'zoomBox';
+  o.innerHTML = `<img src="${src}" style="transform:rotate(${rot}deg)"><div class="zbar"><span class="small">แตะรูป = ขยาย/ย่อ · แตะ 2 ครั้ง = ปิด</span><button class="btn close">✕ ปิดรูป</button></div>`;
+  let t = null;
+  o.querySelector('img').onclick = e => { e.stopPropagation();
+    if (t){ clearTimeout(t); t = null; closeZoom(); return; }           // แตะ 2 ครั้ง
+    t = setTimeout(() => { t = null; o.classList.toggle('fit'); }, 280); };
+  o.onclick = e => { if (e.target === o || e.target.closest('.close')) closeZoom(); };
   document.body.appendChild(o);
+  try{ history.pushState({zoom:1}, ''); }catch(e){}                       // ปุ่มย้อนกลับ (Android/LINE) ปิดรูป ไม่ปิดแอป
 }
+function closeZoom(fromPop){
+  const o = $('#zoomBox'); if (!o) return;
+  o.remove();
+  if (!fromPop && history.state && history.state.zoom) history.back();
+}
+window.addEventListener('popstate', () => closeZoom(true));
+/* ---------- เวอร์ชัน ---------- */
+// "yyyy-MM-dd HH:mm" → "9 ธ.ค. 69 14:30" · หน้าจอ = ไฟล์ index.html ที่เปิดอยู่ · ระบบ = Code.gs ที่ deploy แล้ว
+const verTh = v => { const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d:\d\d)$/.exec(v||''); return m ? `${+m[3]} ${['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'][m[2]-1]} ${String(+m[1]+543).slice(2)} ${m[4]} น.` : (v||'-'); };
+function showVer(){ const f = $('#ver'); if (f) f.textContent = `อัปเดตล่าสุด · หน้าจอ ${verTh(APP_VERSION)} · ระบบ ${verTh(S.serverVer)}`; }
+showVer();
 /* ---------- เสียงแจ้งเตือน ---------- */
 // เบราว์เซอร์เล่นเสียงได้หลังผู้ใช้แตะ/คลิกหน้าเว็บอย่างน้อย 1 ครั้ง → ปลดล็อกตอนแตะครั้งแรก แล้วใช้ตัวเดิมตลอด (เล่นได้แม้สลับไปแท็บอื่น)
 let AC = null;
@@ -1325,7 +1353,7 @@ const HELP = {
       <li><b>🏁 ผลสุดท้าย</b> = แข่งจบ <b>ถ่ายรูปฟอร์มที่กรรมการเซ็นแล้ว</b> (1 ครั้งต่อคู่)</li>
       <li><b>ตารางแบ่งสาย / โปรแกรมแข่ง</b> ที่เทคนิคกีฬาอัปเดต → ส่งทาง <b>กลุ่ม LINE รวม</b> (ไม่ส่งในแอป)</li></ul>
     <ol><li>เลือกส่งอะไร → เลือกชนิดกีฬา → เลือกคู่ที่ (ตามเลขบนฟอร์ม)</li><li>ผลสุดท้าย: ตรวจฟอร์มว่าคะแนนครบ และกรรมการเซ็นแล้ว</li>
-      <li>ถ่ายรูปให้ <b>ติดทั้งแผ่น</b> (ได้ไม่เกิน 3 รูป): วางบนพื้นเรียบ · <b>ถือโทรศัพท์ขนานกับกระดาษ มองตรงจากด้านบน</b> (ไม่เอียง) · <b>แตะจอให้โฟกัส</b>แล้วถือนิ่ง · หาที่สว่าง/เปิดแฟลช ไม่ให้เงาบัง · ถ้าระบบเตือน "มืด/เบลอ" ให้ถ่ายใหม่ · รูปตะแคงกด ⟳ หมุนได้</li><li>กดส่ง แล้วรอ 5–15 วินาที อย่าปิดหน้าจอ</li>
+      <li>ถ่ายรูปให้ <b>ติดทั้งแผ่น</b> (ได้ไม่เกิน 10 รูป): วางบนพื้นเรียบ · <b>ถือโทรศัพท์ขนานกับกระดาษ มองตรงจากด้านบน</b> (ไม่เอียง) · <b>แตะจอให้โฟกัส</b>แล้วถือนิ่ง · หาที่สว่าง/เปิดแฟลช ไม่ให้เงาบัง · ถ้าระบบเตือน "มืด/เบลอ" ให้ถ่ายใหม่ · รูปตะแคงกด ⟳ หมุนได้</li><li>กดส่ง แล้วรอ 5–15 วินาที อย่าปิดหน้าจอ</li>
       <li>ผลสุดท้ายได้ <b>เลขรับเรื่อง</b> เช่น 07-015 → เขียนที่มุมขวาบนของฟอร์ม แล้วเก็บฟอร์มไว้</li></ol>
     <h3>③ ติดตามผล</h3>
     <ul><li>⏳ รอรับ → ✍️ กำลังป้อน → ✅ ป้อน กกท. แล้ว</li><li>↩️ ตีกลับ = ศูนย์อ่านไม่ได้หรือข้อมูลไม่ตรง → อ่านเหตุผล ถ่ายรูปใหม่ แล้วกดส่งในหน้า ③</li></ul>
