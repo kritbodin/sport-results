@@ -208,6 +208,7 @@ const qs = new URLSearchParams(location.search);
 const API = qs.get('api') || CONFIG.API_URL;
 const DEV = qs.get('dev'); // ?dev=F07 ใช้ได้เฉพาะเมื่อ DEV_MODE=true ฝั่ง server
 const RETURN_REASONS = ['รูปไม่ชัด อ่านคะแนนไม่ได้', 'ไม่มีลายเซ็นกรรมการ/ผู้ตัดสิน', 'คู่ที่ไม่ตรงกับฟอร์ม', 'ถ่ายไม่ครบแผ่น', 'ส่งผิดชนิดกีฬา'];
+const ROSTER_RETURN_REASONS = ['รูปไม่ชัด อ่านชื่อ/เบอร์ไม่ได้', 'ถ่ายไม่ครบแผ่น', 'รายชื่อผิดทีม/ผิดคู่', 'ส่งผิดชนิดกีฬา'];
 const ST = {SUBMITTED:'⏳ รอรับ', CLAIMED:'✍️ กำลังป้อน', ENTERED:'✅ ป้อน กกท. แล้ว', RETURNED:'↩️ ตีกลับ', FILED:'📁 เก็บแล้ว'};
 // ประเภทที่ส่ง: ชื่อ · คำอธิบายสั้น · ป้ายสี
 const KIND = {
@@ -218,7 +219,7 @@ const KIND = {
 };
 // ข้อความของศูนย์ตามประเภท
 Object.assign(KIND.update, {step:'ดูคะแนน อัปเดตผลใน กกท. (running)', btn:'อัปเดต กกท. แล้ว (running)', ent:'อัปเดตคะแนนระหว่างแข่งในระบบ กกท. สถานะ running', confirm:'อัปเดตผลระหว่างแข่งในระบบ กกท. (running) แล้ว?'});
-Object.assign(KIND.result, {step:'ดูรูป ป้อนผลใน กกท. (unofficial)', btn:'ป้อน กกท. แล้ว (unofficial)', ent:'ป้อนผลสุดท้าย → unofficial → เจ้าหน้าที่ตรวจ → official', confirm:'ป้อนผลสุดท้ายในระบบ กกท. แล้ว (สถานะ unofficial)?'});
+Object.assign(KIND.result, {step:'ดูรูป ป้อนผลใน กกท. (unofficial)', btn:'ป้อน กกท. แล้ว (unofficial)', ent:'ป้อนผลสุดท้ายใน กกท. (unofficial) แล้วจบงานของศูนย์ · official ทำในระบบ กกท. โดยเจ้าหน้าที่', confirm:'ป้อนผลสุดท้ายในระบบ กกท. แล้ว (สถานะ unofficial)?'});
 Object.assign(KIND.roster, {step:'ดูรูปรายชื่อ (ไม่ต้องรับ/ป้อน)', btn:'', ent:'รูปรายชื่อนักกีฬา เก็บไว้ใช้ตรวจชื่อ/เบอร์ผู้เล่นตอนป้อนผล', confirm:''});
 const MAXP = {result:3, roster:10}; // จำนวนรูปสูงสุดต่อการส่ง (ตรงกับ MAX_PHOTOS ใน Code.gs)
 Object.assign(KIND.draw, {step:'ดูรูป สร้างตารางแข่ง + ระบุทีมใน กกท.', btn:'สร้างตาราง/ระบุทีมใน กกท. แล้ว', ent:'สร้างตารางการแข่งขันและระบุทีมในระบบ กกท. เพื่อรอรับผล', confirm:'สร้างตารางการแข่งขันและระบุทีมในระบบ กกท. แล้ว?'});
@@ -833,7 +834,9 @@ async function viewMine(){
         <div class="m">ส่ง ${hm(s.submittedAt)} น.${s.claimName?' · รับโดย '+esc(s.claimName):''}${s.enteredAt?' · ป้อน '+hm(s.enteredAt)+' น.':''}</div>
         ${s.status==='RETURNED'?`<div class="err" style="margin-top:6px">ตีกลับโดย ${esc(s.returnedBy)}: ${esc(s.returnReason)}</div>
           ${s.kind==='update' && !s.photoCount ? `<button class="btn sm pri" style="margin-top:6px" data-fix="${esc(s.id)}">✏️ แก้คะแนนแล้วส่งใหม่</button>`
-          : `<label class="btn sm pri" style="margin-top:6px" for="rs-${esc(s.id)}">📷 ถ่ายรูปใหม่แล้วส่ง</label><input type="file" accept="image/*" capture="environment" hidden id="rs-${esc(s.id)}" data-id="${esc(s.id)}">`}`:''}
+          : `${s.kind==='roster'
+            ? `<label class="btn sm pri" style="margin-top:6px" for="rs-${esc(s.id)}">🖼️ เลือกรูปรายชื่อใหม่ (ได้หลายรูป)</label><input type="file" accept="image/*" multiple hidden id="rs-${esc(s.id)}" data-id="${esc(s.id)}">`
+            : `<label class="btn sm pri" style="margin-top:6px" for="rs-${esc(s.id)}">📷 ถ่ายรูปใหม่แล้วส่ง</label><input type="file" accept="image/*" capture="environment" hidden id="rs-${esc(s.id)}" data-id="${esc(s.id)}">`}`}`:''}
         </div><span class="status st-${s.status}">${ST[s.status]}</span></div>`).join('')}</div>` : '<p class="muted">ยังไม่มี · ส่งผลได้ที่ขั้นที่ ②</p>'}</div>
       <div class="card">${stepHead('④', 'จบงานวันนี้')}
         <ol class="small" style="margin:6px 0 10px;padding-left:20px">
@@ -848,9 +851,11 @@ async function viewMine(){
       saveDraft(); S.myDay = null; go('submit');
     });
     document.querySelectorAll('input[data-id]').forEach(inp => inp.onchange = async e => {
-      const f = e.target.files[0]; if(!f) return;
+      const files = [...e.target.files]; if(!files.length) return;
+      if (files.length > MAXP.roster){ toast('เลือกได้ไม่เกิน '+MAXP.roster+' รูป'); return; }
       toast('กำลังส่งรูปใหม่… อย่าปิดหน้านี้', 6000);
-      try{ await api('resubmit', {id:inp.dataset.id, photos:[(await shrink(f)).url]}, {retries:2}); toast('ส่งใหม่แล้ว'); }catch(err){ toast(err.message, 4000); }
+      try{ const photos = []; for (const f of files) photos.push((await shrink(f, files.length>1?1600:1800)).url);
+        await api('resubmit', {id:inp.dataset.id, photos}, {retries:2}); toast('ส่งใหม่แล้ว'); }catch(err){ toast(err.message, 4000); }
       load_();
     });
   };
@@ -906,19 +911,20 @@ function renderQueue(){
   // ใบรายชื่อนักกีฬาใหม่ที่เครื่องนี้ยังไม่ได้เปิดดู (จำในเครื่อง ต่อวัน) → ป้ายแดงที่ตัวกรอง "👥 รายชื่อ" + ชื่อแท็บ + เสียง
   const seenKey = 'rosterSeen:' + q.date, seen = new Set(load(seenKey) || []);
   const rosters = items.filter(s=>s.status==='FILED');
-  const unseen = rosters.filter(s=>!seen.has(s.id));
+  const rk = s => s.resubmitCount ? s.id+'#'+s.resubmitCount : s.id; // ส่งใหม่หลังตีกลับ = ใหม่อีกครั้ง
+  const unseen = rosters.filter(s=>!seen.has(rk(s)));
   if (!newWait && S.lastRosterNew != null && S.lastRosterDate === q.date && unseen.length > S.lastRosterNew) sound('roster'); // มีทั้งคู่ = ดังเสียงรอรับอย่างเดียว
   S.lastRosterNew = unseen.length; S.lastRosterDate = q.date;
   document.title = (waiting?`(${waiting}) `:'') + (unseen.length?`👥${unseen.length} `:'') + 'คิวรับผล';
   const qb = $('#qBadge'); if (qb){ qb.hidden=!waiting; qb.textContent=waiting; }
-  const F = [['SUBMITTED','รอรับ'],['MINE','ของฉัน'],['OFFICIAL','รอ official'],['RETURNED','ตีกลับ'],['ENTERED','ป้อนแล้ว'],['FILED','👥 รายชื่อ'],['ALL','ทั้งหมด']];
+  const F = [['SUBMITTED','รอรับ'],['MINE','ของฉัน'],['RETURNED','ตีกลับ'],['ENTERED','ป้อนแล้ว'],['FILED','👥 รายชื่อ'],['ALL','ทั้งหมด']];
   const waitOff = s => s.kind==='result' && s.status==='ENTERED' && !s.officialAt; // ผลสุดท้ายที่ยังเป็น unofficial
   const cnt = k => k==='ALL'?items.length : k==='MINE'? items.filter(s=>s.status==='CLAIMED'&&s.claimCode===me).length : k==='OFFICIAL' ? items.filter(waitOff).length : items.filter(s=>s.status===k).length;
   $('#qf').innerHTML = F.map(([k,l])=>`<button class="pill ${qFilter===k?'on':''} ${k==='FILED'&&unseen.length&&qFilter!=='FILED'?'hasnew':''}" data-f="${k}">${l} <b>${cnt(k)}</b>${k==='FILED'&&unseen.length?`<span class="newbadge">ใหม่ ${unseen.length}</span>`:''}</button>`).join('');
   $('#qf').onclick = e => { const b=e.target.closest('[data-f]'); if(b){ qFilter=b.dataset.f; renderQueue(); } };
   const shown = items.filter(s => qFilter==='ALL' || (qFilter==='MINE' ? (s.status==='CLAIMED'&&s.claimCode===me) : qFilter==='OFFICIAL' ? waitOff(s) : s.status===qFilter));
   $('#qList').innerHTML = shown.length ? shown.map(s=>`<div class="item ${S.sel===s.id?'sel':''}" data-id="${esc(s.id)}"><div class="grow">
-      <div class="t">${s.status==='FILED'&&!seen.has(s.id)?'<span class="newbadge">ใหม่</span> ':''}${esc(s.id)} · ${esc(s.sport)}${s.matchNo?' คู่ที่ '+esc(s.matchNo):''} ${kindTag(s.kind)}${s.kind==='result'&&s.status==='ENTERED'?(s.officialAt?'<span class="tag green">🏅 official</span>':'<span class="tag">รอ official</span>'):''}${s.duplicateOf?'<span class="tag red">ซ้ำกับ '+esc(s.duplicateOf)+'</span>':''}${s.resubmitCount?'<span class="tag">ส่งใหม่</span>':''}${s.isTest?'<span class="tag">ทดสอบ</span>':''}${s.date!==q.date?`<span class="tag" style="background:var(--warn-weak);border-color:var(--warn)">ของ ${shortTh(s.date)}</span>`:s.late?'<span class="tag">ส่งย้อนหลัง</span>':''}</div>
+      <div class="t">${s.status==='FILED'&&!seen.has(rk(s))?'<span class="newbadge">ใหม่</span> ':''}${esc(s.id)} · ${esc(s.sport)}${s.matchNo?' คู่ที่ '+esc(s.matchNo):''} ${kindTag(s.kind)}${s.officialAt?'<span class="tag green">🏅 official</span>':''}${s.duplicateOf?'<span class="tag red">ซ้ำกับ '+esc(s.duplicateOf)+'</span>':''}${s.resubmitCount?'<span class="tag">ส่งใหม่</span>':''}${s.isTest?'<span class="tag">ทดสอบ</span>':''}${s.date!==q.date?`<span class="tag" style="background:var(--warn-weak);border-color:var(--warn)">ของ ${shortTh(s.date)}</span>`:s.late?'<span class="tag">ส่งย้อนหลัง</span>':''}</div>
       ${s.score?`<div class="small"><b>${esc(scoreText(s.score))}</b></div>`:''}
       <div class="m">${esc(s.fieldName)} · ${hm(s.submittedAt)} น.${s.claimName?' · '+esc(s.claimName):''}${s.gkKey?' · '+esc(s.gkKey):''}</div></div>
       <span class="status st-${s.status}">${ST[s.status]}</span></div>`).join('') : `<div class="center-msg">ไม่มีรายการ</div>`;
@@ -926,7 +932,7 @@ function renderQueue(){
     if (window.innerWidth < 900) $('#qDet').scrollIntoView({block:'start', behavior:'smooth'}); } };
   refreshQueueSel();
   // เปิดตัวกรองรายชื่อ = เห็นแล้วทั้งหมด (ป้าย "ใหม่" ในรายการยังแสดงรอบนี้ หายรอบถัดไป)
-  if (qFilter==='FILED' && unseen.length){ unseen.forEach(x=>seen.add(x.id)); store(seenKey, [...seen]); S.lastRosterNew = 0; }
+  if (qFilter==='FILED' && unseen.length){ unseen.forEach(x=>seen.add(rk(x))); store(seenKey, [...seen]); S.lastRosterNew = 0; }
   prefetchPhotos(items.filter(s=>s.status==='SUBMITTED' || (s.status==='CLAIMED' && s.claimCode===me)).slice(0,3));
 }
 // โหลดรูปแรกของรายการต้นคิวไว้ล่วงหน้า (ทีละรูป) กดเลือกแล้วรูปขึ้นทันที
@@ -955,9 +961,9 @@ function refreshQueueSel(){
     <div class="hrow"><h2 style="margin:0">${esc(s.id)} · ${esc(s.sport)}${s.matchNo?' คู่ที่ '+esc(s.matchNo):''}</h2><span class="status st-${s.status}">${ST[s.status]}</span></div>
     <div style="margin-top:6px">${kindTag(s.kind)} <span class="small muted">${KIND[s.kind].ent}</span></div>
     ${(()=>{ const res = s.kind==='result';
-      const cur = s.status==='SUBMITTED'?0 : s.status==='CLAIMED'?(mineClaim?1:-1) : s.status==='ENTERED'?(res && !s.officialAt?3:4) : -1;
+      const cur = s.status==='SUBMITTED'?0 : s.status==='CLAIMED'?(mineClaim?1:-1) : s.status==='ENTERED'?3 : -1;
       if (cur<0) return s.status==='CLAIMED'?`<div class="small muted" style="margin-top:6px">${esc(s.claimName)} รับรายการนี้ไปแล้ว</div>`:'';
-      const steps = ['รับรายการ', KIND[s.kind].step, 'กด "'+KIND[s.kind].btn+'"'].concat(res?['หลังเจ้าหน้าที่ตรวจ กด official']:[]);
+      const steps = ['รับรายการ', KIND[s.kind].step, 'กด "'+KIND[s.kind].btn+'"'];
       return `<div class="steps small" style="margin:8px 0 0">${steps.map((t,i)=>`<span class="${i<cur?'done':i===cur?'on':''}">${i<cur?'✓':'①②③④'[i]} ${t}</span>`).join('')}</div>`; })()}
     <dl class="kv"><dt>ผู้ส่ง</dt><dd>${esc(s.fieldName)} · ${hm(s.submittedAt)} น.</dd>${s.date!==S.queue.date||s.late?`<dt>วันที่แข่ง</dt><dd><b>${thDate(s.date)}</b>${s.late?' · ส่งย้อนหลัง':''}</dd>`:''}<dt>สนาม</dt><dd>${esc(s.venue||'-')}</dd>
       ${(()=>{ const code = GK[baseSport(s.sport)], m = s.match||{};
@@ -973,8 +979,8 @@ function refreshQueueSel(){
     <div class="row" style="margin:4px 0 12px">
       ${s.status==='SUBMITTED'?`<button class="btn pri" data-a="claim">รับรายการนี้</button>`:''}
       ${mineClaim?`<button class="btn good" data-a="entered">${KIND[s.kind].btn}</button><button class="btn" data-a="release">คืนคิว</button>`:''}
-      ${s.kind==='result'&&s.status==='ENTERED'&&!s.officialAt?`<button class="btn good" data-a="official">🏅 อัปเดตเป็น official แล้ว</button>`:''}
       ${(s.status==='SUBMITTED'||mineClaim)?`<button class="btn danger" data-a="return">ตีกลับ</button>`:''}
+      ${s.status==='FILED'?`<button class="btn danger" data-a="return">↩️ ตีกลับ (รูปไม่ชัด/ข้อมูลผิด)</button>`:''}
       ${s.status==='ENTERED'&&S.queue.verifyEnabled&&!s.verifiedBy&&(s.enteredBy!==me||admin)?`<button class="btn" data-a="verify">ตรวจทานแล้ว</button>`:''}
       ${s.status==='ENTERED'&&admin?`<button class="btn danger" data-a="return">ตีกลับ (ผู้ดูแล)</button>`:''}
       ${s.status==='ENTERED'?`<a class="btn sm" data-site href="https://nakhonlamduangames.sskru.ac.th/" target="_blank" rel="noopener">🌐 ตรวจผลบนเว็บไซต์</a>`:''}
@@ -1007,7 +1013,7 @@ function refreshQueueSel(){
   box.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
     const a = b.dataset.a; let body = {id:s.id};
     if (a==='return'){
-      const r = await reasonDlg(); if (!r) return; body.reason = r;
+      const r = await reasonDlg(s.kind==='roster' ? ROSTER_RETURN_REASONS : null); if (!r) return; body.reason = r;
     }
     if (a==='entered'){ const k = await keyDlg('ยืนยัน', `${KIND[s.kind][0]} · <b>${esc(s.sport)}${s.matchNo?' คู่ที่ '+esc(s.matchNo):''}</b><br>${KIND[s.kind].confirm}`, 'ยืนยัน', suggestKey(s)); if (k===null) return; body.gkKey = k; }
     if (a==='official'){ const k = await keyDlg('อัปเดตเป็น official', `<b>${esc(s.sport)} คู่ที่ ${esc(s.matchNo)}</b><br>เจ้าหน้าที่ตรวจผลคะแนนสุดท้ายแล้ว และเปลี่ยนสถานะในระบบ กกท. เป็น <b>official</b> แล้ว?`, 'ยืนยัน official', suggestKey(s)); if (k===null) return; body.gkKey = k; }
@@ -1017,7 +1023,7 @@ function refreshQueueSel(){
       const upd = await api({claim:'claim',release:'release',entered:'entered',return:'returnSub',verify:'verify',official:'official'}[a], body);
       // อัปเดตรายการในเครื่องทันทีจากผลที่ server ตอบ แล้วค่อยดึงคิวทั้งหมดเบื้องหลัง
       const i = S.queue.items.findIndex(x=>x.id===upd.id); if (i>=0) S.queue.items[i] = upd;
-      toast({claim:'รับแล้ว ✓ ดูรูปแล้วป้อน กกท.', entered:upd.kind==='result'?'บันทึกแล้ว ✓ (unofficial) รอเจ้าหน้าที่ตรวจแล้วกด official':'บันทึกแล้ว ✓ เลือกรายการถัดไป', release:'คืนคิวแล้ว', return:'ตีกลับแล้ว', verify:'ตรวจทานแล้ว', official:'🏅 official แล้ว'}[a]);
+      toast({claim:'รับแล้ว ✓ ดูรูปแล้วป้อน กกท.', entered:'บันทึกแล้ว ✓ เลือกรายการถัดไป', release:'คืนคิวแล้ว', return:'ตีกลับแล้ว', verify:'ตรวจทานแล้ว', official:'🏅 official แล้ว'}[a]);
       if (a==='claim') qFilter='MINE';
       if (a==='entered' || a==='return' || a==='release'){ qFilter='SUBMITTED'; }
     }
@@ -1090,8 +1096,6 @@ async function refreshDash(){
       ${tile('⏳ รอศูนย์รับ', sm.waitingClaim)}
       ${tile('✍️ กำลังป้อน', sm.inProgress)}
       ${tile('🏁 ผลสุดท้ายป้อนแล้ว', sm.resultsEntered ?? sm.entered)}
-      ${tile('รอ official', sm.pendingOfficial ?? 0)}
-      ${tile('🏅 official แล้ว', sm.official ?? 0)}
       ${tile('↩️ ตีกลับรอส่งใหม่', sm.returned, sm.returned?'alert':'')}
     </div>
     ${d.isToday ? `<div class="card"><h2>🔴 กำลังแข่งตอนนี้</h2>${sports.filter(s=>(s.live||[]).length).length ? `<div class="small muted" style="margin-bottom:6px">นศ.ภาคสนามกด "เริ่มแข่งแล้ว" หรือส่งคะแนนระหว่างแข่ง · หายไปเองเมื่อส่งผลสุดท้าย/กดจบ</div>
@@ -1185,17 +1189,19 @@ function renderAttend(d){
       refreshAttend(); }
   };
 }
-// เลือกคนแทน: แสดงเฉพาะคนที่ไม่มีเวรวันนั้น แยกตามบทบาทเดิม · คนแทนได้สิทธิ์ตามตำแหน่งนี้เฉพาะวันนั้น
+// เลือกคนแทน: คนที่ไม่มีเวรวันนั้น + สำรองของวันนั้น (ระบบถอนจากสำรองให้) แยกตามบทบาทเดิม · คนแทนได้สิทธิ์ตามตำแหน่งนี้เฉพาะวันนั้น
 function subDlg(p, d){
   const busy = new Set(d.people.filter(x=>x.rostered).map(x=>x.code));
+  const resv = new Set((d.posts||[]).filter(x=>x.status==='reserve').flatMap(x=>x.assigned.map(a=>a.code)));
   const free = d.staff.filter(s=>!busy.has(s.code));
+  const reserves = d.staff.filter(s=>resv.has(s.code) && s.code!==p.code);
   const pos = p.role==='center' ? 'ศูนย์ป้อนข้อมูล' : 'ภาคสนาม' + (p.group?' กลุ่ม '+p.group:'');
   const opt = s => `<option value="${esc(s.code)}">${esc(s.code+' '+s.name)}${s.role==='field'&&s.group?' (กลุ่ม '+esc(s.group)+')':''}</option>`;
   const grp = (role, label) => { const xs = free.filter(s=>s.role===role); return xs.length?`<optgroup label="${label}">${xs.map(opt).join('')}</optgroup>`:''; };
   return new Promise(res => { const dl = dlg(`<h2>ระบุคนแทน</h2>
     <dl class="kv"><dt>เวรของ</dt><dd>${esc(p.replaces ? p.replaces+' (ตอนนี้ '+p.code+' แทนอยู่)' : p.code+' '+p.name)}</dd><dt>วันที่</dt><dd>${thDate(d.date)}</dd><dt>ตำแหน่ง</dt><dd>${esc(pos)}</dd></dl>
-    <label class="f">คนที่มาแทน (เฉพาะคนที่ไม่มีเวรวันนี้)</label>
-    <select id="sv"><option value="">— เลือก —</option>${grp('field','ภาคสนาม')}${grp('center','ศูนย์ป้อนข้อมูล')}</select>
+    <label class="f">คนที่มาแทน (สำรองวันนี้ หรือคนที่ไม่มีเวร)</label>
+    <select id="sv"><option value="">— เลือก —</option>${reserves.length?`<optgroup label="สำรองวันนี้ (ถอนจากสำรองให้อัตโนมัติ)">${reserves.map(opt).join('')}</optgroup>`:''}${grp('field','ภาคสนาม')}${grp('center','ศูนย์ป้อนข้อมูล')}</select>
     <p class="small muted">คนแทนจะได้หน้าจอและสิทธิ์ของ "${esc(pos)}" เฉพาะวันนี้ วันอื่นใช้บทบาทเดิม ต้องลงทะเบียนในแอปแล้วจึงจะเข้าใช้ได้</p>
     <div class="row"><button class="btn" id="dn">ยกเลิก</button><button class="btn pri" id="dy">บันทึก</button></div>`);
     $('#dy').onclick = () => { const v = $('#sv').value; if (!v) return; dl.close(); res(v); };
@@ -1344,7 +1350,7 @@ const HELP = {
       <li>กดปุ่มตามประเภท → ยืนยัน → เลือกรายการถัดไป</li></ol>
     <h3>ประเภทรายการ</h3>
     <ul><li><b>🔴 ระหว่างแข่ง</b> (ไม่มีรูป มีตารางคะแนนแทน) → อัปเดตผลใน กกท. (สถานะ running) → กด "อัปเดต กกท. แล้ว (running)" · คู่เดียวอาจมีหลายรายการ ทำตามลำดับเลขรับเรื่อง ดู "ประวัติคู่นี้" ใต้ตารางคะแนน · คะแนนผิดกด "ตีกลับ" ภาคสนามจะแก้แล้วส่งใหม่</li>
-      <li><b>🏁 ผลสุดท้าย</b> → ป้อนผลใน กกท. (unofficial) → กด "ป้อน กกท. แล้ว (unofficial)" → <b>เมื่อเจ้าหน้าที่ตรวจผลเสร็จ</b> เปลี่ยนเป็น official ใน กกท. แล้วกด <b>"🏅 อัปเดตเป็น official แล้ว"</b> · แถบ <b>"รอ official"</b> = รายการที่ยังค้างขั้นนี้</li>
+      <li><b>🏁 ผลสุดท้าย</b> → ป้อนผลใน กกท. (unofficial) → กด "ป้อน กกท. แล้ว (unofficial)" = <b>จบงานของศูนย์</b> รับรายการถัดไปได้เลย (official เจ้าหน้าที่ทำในระบบ กกท. ไม่ต้องกดในแอป)</li>
       <li><b>ตารางแบ่งสาย / โปรแกรมแข่ง</b> → มาทางกลุ่ม LINE รวม · สร้างตารางและระบุทีมใน กกท. ตามรูปในกลุ่ม</li></ul>
     <h3>กรณีพิเศษ</h3>
     <ul><li><b>ตีกลับ</b>: รูปไม่ชัด / ไม่มีลายเซ็น / คู่ไม่ตรง → กด "ตีกลับ" เลือกเหตุผล ภาคสนามจะถ่ายส่งใหม่</li>
@@ -1812,8 +1818,8 @@ function keyDlg(title, body, okTxt, suggestion){
     $('#gkIn').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,''); };
     $('#dy').onclick = () => { d.close(); res($('#gkIn').value.trim()); }; $('#dn').onclick = () => { d.close(); res(null); }; d.oncancel = () => res(null); });
 }
-function reasonDlg(){
-  return new Promise(res => { const d = dlg(`<h2>ตีกลับให้ภาคสนาม</h2><div class="pills" id="rr">${RETURN_REASONS.map(r=>`<button class="pill" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+function reasonDlg(list){
+  return new Promise(res => { const d = dlg(`<h2>ตีกลับให้ภาคสนาม</h2><div class="pills" id="rr">${(list||RETURN_REASONS).map(r=>`<button class="pill" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
     <label class="f">หรือระบุเอง</label><input id="rv" type="text"><div class="row" style="margin-top:12px"><button class="btn" id="dn">ยกเลิก</button><button class="btn danger" id="dy">ตีกลับ</button></div>`);
     $('#rr').onclick=e=>{ const b=e.target.closest('[data-r]'); if(b) $('#rv').value=b.dataset.r; };
     $('#dy').onclick=()=>{ const v=$('#rv').value.trim(); if(!v) return; d.close(); res(v); }; $('#dn').onclick=()=>{d.close();res(null)}; d.oncancel=()=>res(null); });
