@@ -463,8 +463,11 @@ function setResultDate(date){
   S.myDay = null; viewSubmit();
 }
 function stepHead(n, title, sub){ return `<div class="stephead"><span class="stepno">${n}</span><div><h2 style="margin:0">${title}</h2>${sub?`<div class="small muted">${sub}</div>`:''}</div></div>`; }
+// ร่าง "แก้คะแนนรายการที่ถูกตีกลับ" ใช้ได้เฉพาะระหว่างแข่ง กีฬา/คู่เดิม · เปลี่ยนไปส่งอย่างอื่น = ส่งรายการใหม่ตามปกติ
+const isFix = dr => !!(dr.resubmitId && dr.kind==='update' && (!dr.resubmitFor || dr.resubmitFor===dr.sport+'|'+dr.matchNo));
 function renderSubmit(showOther){
   const d = S.myDay, dr = S.draft;
+  if (dr.resubmitId && !isFix(dr)){ delete dr.resubmitId; delete dr.resubmitFor; saveDraft(); }
   const sportBtn = s => `<button class="pill ${dr.sport===s.sport?'on':''}" data-sport="${esc(s.sport)}">${esc(s.sport)}<small>${esc(s.venue||'')}${s.closed?' · ปิดแล้ว':''}</small></button>`;
   const inOther = dr.sport && !d.sports.some(s=>s.sport===dr.sport);
   const showO = showOther || inOther || !d.sports.length;
@@ -639,7 +642,9 @@ function livePanelRows(d){
   sports.forEach(sp => {
     const ms = (d.matches[sp]||[]).slice().sort((a,b)=>String(a.startTime||'99').localeCompare(String(b.startTime||'99')));
     [...ms, ...((d.liveOther||{})[sp]||[])].filter(m=>m.live).forEach(m=>rows.push({sp, m, st:'live'}));
-    const nx = ms.find(m=>!m.submittedId && !m.live && !m.endedAt && m.startTime);
+    // คู่ที่เวลาตารางก่อนคู่ที่เริ่ม/จบไปแล้ว = ผ่านไปแล้ว (ข้าม/เลื่อน/กดผิดเลข) ไม่เตือนซ้ำ · เวลาเดียวกัน (หลายสนาม) ยังเตือน
+    const done = ms.filter(m=>m.startTime && (m.live || m.startedAt || m.endedAt || m.submittedId)).map(m=>m.startTime).sort().pop() || '';
+    const nx = ms.find(m=>!m.submittedId && !m.live && !m.endedAt && m.startTime && m.startTime >= done);
     const t = nx ? minsTo(nx.startTime) : null;
     if (nx && t != null && t <= 30) rows.push({sp, m:nx, st: t < -5 ? 'late' : 'next', t});
   });
@@ -722,7 +727,7 @@ async function doSubmit(force){
   try{
     const upd = dr.kind==='update';
     const score = upd && dr.score ? Object.fromEntries(Object.entries(dr.score).filter(([k])=>k!=='_for')) : undefined;
-    const r = dr.resubmitId
+    const r = isFix(dr)
       ? await api('resubmit', {id:dr.resubmitId, score}, {retries:3})   // แก้คะแนนรายการที่ถูกตีกลับ
       : await api('submit', {clientKey:dr.clientKey, kind:dr.kind, date:dr.date||undefined, sport:dr.sport, matchNo:dr.matchNo, photos:upd?[]:dr.photos, score, forceDuplicate:force}, {retries:3});
     const s = r.submission;
@@ -839,7 +844,7 @@ async function viewMine(){
         <button class="btn block" onclick="go('checkin')">ไปหน้า ① เพื่อเลิกงาน</button></div>`;
     document.querySelectorAll('[data-fix]').forEach(b => b.onclick = () => {
       const x = list.find(y => y.id===b.dataset.fix);
-      S.draft = newDraft({resubmitId:x.id, kind:'update', sport:x.sport, matchNo:x.matchNo, date:x.date!==S.today?x.date:'', score:Object.assign(JSON.parse(JSON.stringify(x.score||{})), {_for:x.sport+'|'+x.matchNo})});
+      S.draft = newDraft({resubmitId:x.id, resubmitFor:x.sport+'|'+x.matchNo, kind:'update', sport:x.sport, matchNo:x.matchNo, date:x.date!==S.today?x.date:'', score:Object.assign(JSON.parse(JSON.stringify(x.score||{})), {_for:x.sport+'|'+x.matchNo})});
       saveDraft(); S.myDay = null; go('submit');
     });
     document.querySelectorAll('input[data-id]').forEach(inp => inp.onchange = async e => {
